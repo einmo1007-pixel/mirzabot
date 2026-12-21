@@ -267,6 +267,7 @@ To enable it, the bot owner needs a Telegram Premium subscription, or the bot mu
                         'noActiveCard' => '❌ No active bank card was found for this payment method. Please try again later or contact support.',
                         'receiptCooldown' => '❗ You sent a receipt in the last 2 minutes. Please send a new receipt in 2 minutes.',
                         'alreadyConfirmed' => '❗️ Your transaction has been approved by the bot.',
+                        'receiptAlreadySubmitted' => '⏳ A receipt for this order has already been submitted and is awaiting admin review.',
                         'transactionExpired' => '❗The time for this transaction has expired and payment for this transaction is not possible.',
                         'askReceiptImage' => '🖼 Send your receipt image',
                         'askReceiptOrTron' => '📌 Send your deposit image or Tron transaction link.',
@@ -1870,6 +1871,18 @@ Current value: %s Toman',
                         'askDelete' => '📌 Send the type of department to delete.',
                         'deleted' => '📌 The selected section was deleted.',
                 ],
+                'forapp' => [
+                        'overview' => "⚙️ Card-to-Card Auto-Confirm (ForApp)\n\n• Status: %s\n• Bank SMS unit: <b>%s</b>\n• Unique amount window: <b>%d min</b>\n\n🔗 Webhook URL:\n<code>%s</code>\n\n🔑 API Key (X-API-Key header):\n<code>%s</code>",
+                        'btnToggle' => 'Status:',
+                        'btnGenKey' => '🔑 Generate new key',
+                        'btnUnit' => 'Unit:',
+                        'btnWindow' => '⏳ Window: %d min',
+                        'unitRial' => 'Rial',
+                        'unitToman' => 'Toman',
+                        'keyNotSet' => 'Not set',
+                        'askWindow' => 'Send the unique amount validity window in minutes (5 to 1440, recommended: 30):',
+                        'invalidWindow' => 'Please enter a valid number between 5 and 1440.',
+                ],
                 'gateway' => [
                         'detail' => "💳 Gateway: <b>%s</b>\n\nStatus: %s\n\n📌 Tap the buttons to change the status or settings.",
                         'cubepayFeeOn' => "✅ Passing the fee to the customer is <b>on</b>.\n\n💵 Current value: <b>%s</b>\nIt is added to the customer's invoice, while their balance is still topped up with the amount they requested.",
@@ -2947,6 +2960,9 @@ User numeric ID : %s
 Transaction amount %s
 Payment method :  Automatic approval without review
 %s',
+                        'forappConfirmed' => "✅ Auto-confirmed via ForApp\n\nUser ID: <code>%s</code>\nAmount: <code>%s</code> Toman\nOrder ID: <code>%s</code>\nBank: %s",
+                        'forappUnmatched' => "⚠️ Unmatched deposit (ForApp)\n\nAmount: <code>%s</code> Toman\nBank: %s\nPlease review manually.",
+                        'forappAmbiguous' => "⚠️ Ambiguous deposit (ForApp)\n\nAmount: <code>%s</code> Toman\nMatching open orders: %d\nAuto-confirm skipped; please review manually.",
                         'newPaymentBalance' => '
 ⭕️ A new payment has been made .
 Balance increase            
@@ -3670,6 +3686,7 @@ Connection link:
                 'agentRequestDesc' => '📌 Send your description to submit an agency request.',
                 'aqayePardakht' => '🔵 Aghaye Pardakht gateway',
                 'botOff' => '❌ The bot is off, please check back in a few minutes',
+                'cartForapp' => "For <b>instant automatic confirmation</b>, please transfer the <b>exact</b> amount below:\n\n💰 Exact amount: <code>{price}</code> Toman\n💳 Card number: <code>{card_number}</code>\n👤 Account holder: {name_card}\n\n⏳ Valid for <b>{minutes} minutes</b>.\n<i>The small unique offset is automatically credited back to your wallet after confirmation.</i>\n\nIf you transferred a different amount or auto-confirm did not trigger, tap \"Send receipt manually\".",
                 'cart' => 'To increase your balance, deposit the amount of <code>{price}</code>  Toman  to the account number below 👇🏻
         
         ==================== 
@@ -3856,6 +3873,8 @@ We hope you had a good experience with the ease and speed of your service. If yo
                 'authenticateUser' => 'User identity verification',
                 'autoConfirmNoCheck' => '🤖 Approve receipt without review',
                 'autoConfirmNoCheckTime' => '⏳ Automatic approval time without review',
+                'forappSettings' => '⚡ SMS Auto-Confirm (ForApp)',
+                'sendReceiptManually' => '📎 Send receipt manually',
                 'back' => 'Back',
                 'backToAdminMenu' => '🏠 Back to management menu',
                 'backToCardSettings' => '▶️ Back to card settings menu',

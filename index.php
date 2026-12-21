@@ -4965,32 +4965,40 @@ $date = time();
         $PaySettingname = $card_info['namecard'];
         /* freed */
         $cardQuery = null;
-        $price_copy = $user['Processing_value'];
-        $valueprice = number_format($user['Processing_value']);
+        $forappEnabled = config_get('pay', 'forapp_status', 'offforapp') === 'onforapp';
+        $forappUnit = config_get('pay', 'forapp_unit', 'rial') === 'toman' ? 'toman' : 'rial';
+        $forappWindowMin = max(5, min(1440, intval(config_get('pay', 'forapp_window_min', '30'))));
+        $payablePrice = intval(round(floatval($user['Processing_value'])));
+        if ($forappEnabled) {
+            $payablePrice = forapp_unique_card_amount($payablePrice, $forappWindowMin);
+        }
+        $valueprice = number_format($payablePrice);
         $replacements = [
             '{price}' => $valueprice,
             '{card_number}' => $card_number,
             '{name_card}' => $PaySettingname,
+            '{minutes}' => $forappWindowMin,
         ];
-        $price_copy = intval(round(floatval($user['Processing_value']) * 10));
-        $textcart = strtr($textbotlang['textbot']['cart'], $replacements);
+        $price_copy = (string) ($forappEnabled && $forappUnit === 'toman' ? $payablePrice : ($payablePrice * 10));
+        $textcart = strtr($forappEnabled ? $textbotlang['textbot']['cartForapp'] : $textbotlang['textbot']['cart'], $replacements);
         $dateacc = date('Y/m/d H:i:s');
         $randomString = bin2hex(random_bytes(5));
         $stmt = $pdo->prepare("INSERT INTO payment_report (id_user,id_order,time,price,payment_Status,Payment_Method) VALUES (?,?,?,?,?,?)");
         $payment_Status = "Unpaid";
         $Payment_Method = "cart to cart";
-        $stmt->execute([$from_id, $randomString, $dateacc, $user['Processing_value'], $payment_Status, $Payment_Method]);
+        $stmt->execute([$from_id, $randomString, $dateacc, $payablePrice, $payment_Status, $Payment_Method]);
         linkPaymentToOrder($randomString, $user);
         deletemessage($from_id, $message_id);
-        if ($setting['statuscopycart'] == "1") {
+        $receiptBtnLabel = $forappEnabled ? $textbotlang['keyboard']['sendReceiptManually'] : $textbotlang['keyboard']['paidSendReceipt'];
+        if ($setting['statuscopycart'] == "1" || $forappEnabled) {
             $sendresidcart = json_encode([
                 'inline_keyboard' => [
                     [
-                        ['text' => $textbotlang['keyboard']['copyCardNumber'], 'copy_text' => ["text" => $card_number]],
+                        ['text' => $textbotlang['keyboard']['copyCardNumber'], 'copy_text' => ["text" => (string) $card_number]],
                         ['text' => $textbotlang['keyboard']['copyAmount'], 'copy_text' => ["text" => $price_copy]]
                     ],
                     [
-                        ['text' => $textbotlang['keyboard']['paidSendReceipt'], 'callback_data' => "sendresidcart-" . $randomString]
+                        ['text' => $receiptBtnLabel, 'callback_data' => "sendresidcart-" . $randomString]
                     ]
                 ]
             ]);
@@ -4998,7 +5006,7 @@ $date = time();
             $sendresidcart = json_encode([
                 'inline_keyboard' => [
                     [
-                        ['text' => $textbotlang['keyboard']['paidSendReceipt'], 'callback_data' => "sendresidcart-" . $randomString]
+                        ['text' => $receiptBtnLabel, 'callback_data' => "sendresidcart-" . $randomString]
                     ]
                 ]
             ]);
@@ -5661,6 +5669,10 @@ $date = time();
         sendmessage($from_id, $textbotlang['users']['Balance']['alreadyConfirmed'], null, 'HTML');
         return;
     }
+    if ($payemntcheck['payment_Status'] == "waiting") {
+        sendmessage($from_id, $textbotlang['users']['Balance']['receiptAlreadySubmitted'], null, 'HTML');
+        return;
+    }
     if ($payemntcheck['payment_Status'] == "expire") {
         sendmessage($from_id, $textbotlang['users']['Balance']['transactionExpired'], null, 'HTML');
         return;
@@ -5676,6 +5688,10 @@ $date = time();
     }
     if ($payemntcheck['payment_Status'] == "paid") {
         sendmessage($from_id, $textbotlang['users']['Balance']['alreadyConfirmed'], null, 'HTML');
+        return;
+    }
+    if ($payemntcheck['payment_Status'] == "waiting") {
+        sendmessage($from_id, $textbotlang['users']['Balance']['receiptAlreadySubmitted'], null, 'HTML');
         return;
     }
     if ($payemntcheck['payment_Status'] == "expire") {
@@ -5797,6 +5813,10 @@ $date = time();
     }
     if ($payemntcheck['payment_Status'] == "paid") {
         sendmessage($from_id, $textbotlang['users']['Balance']['alreadyConfirmed'], null, 'HTML');
+        return;
+    }
+    if ($payemntcheck['payment_Status'] == "waiting") {
+        sendmessage($from_id, $textbotlang['users']['Balance']['receiptAlreadySubmitted'], null, 'HTML');
         return;
     }
     if ($payemntcheck['payment_Status'] == "expire") {
@@ -5921,6 +5941,14 @@ $date = time();
     $PaymentReport = select("payment_report", "*", "id_order", $user['Processing_value']);
     if ($PaymentReport == false) {
         sendmessage($from_id, $textbotlang['users']['infoFetchErrorRestart'], $keyboard, 'HTML');
+        return;
+    }
+    if ($PaymentReport['payment_Status'] === 'paid') {
+        sendmessage($from_id, $textbotlang['users']['Balance']['alreadyConfirmed'], $keyboard, 'HTML');
+        return;
+    }
+    if ($PaymentReport['payment_Status'] === 'expire') {
+        sendmessage($from_id, $textbotlang['users']['Balance']['transactionExpired'], $keyboard, 'HTML');
         return;
     }
     $Confirm_pay = json_encode([

@@ -267,6 +267,7 @@ return [
                         'noActiveCard' => '❌ 未找到此支付方式的有效银行卡。请稍后再试或联系客服。',
                         'receiptCooldown' => '❗ 您在过去 2 分钟内已发送收据。请 2 分钟后再发送新收据。',
                         'alreadyConfirmed' => '❗️ 您的交易已由机器人批准。',
+                        'receiptAlreadySubmitted' => '⏳ 此订单的回执已提交，正在等待管理员审核。',
                         'transactionExpired' => '❗此交易的时间已过期，无法对此交易进行付款。',
                         'askReceiptImage' => '🖼 请发送您的收据图片',
                         'askReceiptOrTron' => '📌 请发送您的存款图片或 Tron 交易链接。',
@@ -1870,6 +1871,18 @@ trojan://xyz',
                         'askDelete' => '📌 请发送要删除的部门类型。',
                         'deleted' => '📌 所选部分已删除。',
                 ],
+                'forapp' => [
+                        'overview' => "⚙️ 卡对卡自动确认 (ForApp)\n\n• 状态：%s\n• 银行短信单位：<b>%s</b>\n• 唯一金额有效期：<b>%d 分钟</b>\n\n🔗 Webhook URL：\n<code>%s</code>\n\n🔑 API Key (X-API-Key 请求头)：\n<code>%s</code>",
+                        'btnToggle' => '状态：',
+                        'btnGenKey' => '🔑 生成新密钥',
+                        'btnUnit' => '单位：',
+                        'btnWindow' => '⏳ 有效期：%d 分钟',
+                        'unitRial' => '里亚尔',
+                        'unitToman' => '托曼',
+                        'keyNotSet' => '未设置',
+                        'askWindow' => '请输入唯一金额的有效期（分钟，5 至 1440，建议 30）：',
+                        'invalidWindow' => '请输入 5 至 1440 之间的整数。',
+                ],
                 'gateway' => [
                         'detail' => "💳 网关：<b>%s</b>\n\n状态：%s\n\n📌 点击按钮以更改状态或设置。",
                         'cubepayFeeOn' => "✅ 已<b>开启</b>向客户收取手续费。\n\n💵 当前数值：<b>%s</b>\n该数值会加到客户的账单上，但用户余额仍按其请求的金额充值。",
@@ -2947,6 +2960,9 @@ f,n.n2',
 交易金额 %s
 支付方式：无需审核的自动批准
 %s',
+                        'forappConfirmed' => "✅ 通过 ForApp 自动确认\n\n用户 ID：<code>%s</code>\n金额：<code>%s</code> 托曼\n订单号：<code>%s</code>\n银行：%s",
+                        'forappUnmatched' => "⚠️ 未匹配到的入账 (ForApp)\n\n金额：<code>%s</code> 托曼\n银行：%s\n请人工核对。",
+                        'forappAmbiguous' => "⚠️ 存在多笔同金额订单 (ForApp)\n\n金额：<code>%s</code> 托曼\n匹配订单数：%d\n已跳过自动确认，请人工审核。",
                         'newPaymentBalance' => '
 ⭕️ 已进行一笔新付款。
 余额增加            
@@ -3670,6 +3686,7 @@ f,n.n2',
                 'agentRequestDesc' => '📌 请发送您的说明以提交代理申请。',
                 'aqayePardakht' => '🔵 Aghaye Pardakht 网关',
                 'botOff' => '❌ 机器人已关闭，请几分钟后再试',
+                'cartForapp' => "如需<b>即时自动确认</b>，请务必转入以下<b>精确</b>金额：\n\n💰 精确应付金额：<code>{price}</code> 托曼\n💳 卡号：<code>{card_number}</code>\n👤 户名：{name_card}\n\n⏳ 有效期为 <b>{minutes} 分钟</b>。\n<i>确认后，多出的唯一尾数将自动退回您的钱包余额。</i>\n\n如果转账金额不同或未自动确认，请点击“手动发送回执”。",
                 'cart' => '要增加余额，请将 <code>{price}</code>  托曼  存入下方账号 👇🏻
         
         ==================== 
@@ -3856,6 +3873,8 @@ f,n.n2',
                 'authenticateUser' => '用户身份认证',
                 'autoConfirmNoCheck' => '🤖 无需审核批准收据',
                 'autoConfirmNoCheckTime' => '⏳ 无需审核的自动批准时间',
+                'forappSettings' => '⚡ 短信自动确认 (ForApp)',
+                'sendReceiptManually' => '📎 手动发送回执',
                 'back' => '返回',
                 'backToAdminMenu' => '🏠 返回管理菜单',
                 'backToCardSettings' => '▶️ 返回卡设置菜单',

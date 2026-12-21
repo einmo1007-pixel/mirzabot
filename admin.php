@@ -4770,6 +4770,30 @@ if ($datain == "settimecornremove" && $adminrulecheck['rule'] == "administrator"
     step('home', $from_id);
 } elseif ($datain == "paygwlist" && $adminrulecheck['rule'] == "administrator") {
     Editmessagetext($from_id, $message_id, $textbotlang['Admin']['gateway']['intro'], paymentGatewaysKeyboard());
+} elseif (in_array($datain, ["forapp_menu", "forapp_toggle", "forapp_genkey", "forapp_toggle_unit"], true) && $adminrulecheck['rule'] == "administrator") {
+    if ($datain === "forapp_toggle") {
+        $next = config_get('pay', 'forapp_status', 'offforapp') === 'onforapp' ? 'offforapp' : 'onforapp';
+        config_set('pay', 'forapp_status', $next);
+    } elseif ($datain === "forapp_genkey") {
+        config_set('pay', 'forapp_api_key', bin2hex(random_bytes(16)));
+    } elseif ($datain === "forapp_toggle_unit") {
+        $next = config_get('pay', 'forapp_unit', 'rial') === 'toman' ? 'rial' : 'toman';
+        config_set('pay', 'forapp_unit', $next);
+    }
+    [$forappText, $forappKb] = forapp_admin_view();
+    Editmessagetext($from_id, $message_id, $forappText, $forappKb);
+} elseif ($datain === "forapp_set_window" && $adminrulecheck['rule'] == "administrator") {
+    sendmessage($from_id, $textbotlang['Admin']['forapp']['askWindow'], $backadmin, 'HTML');
+    step('forapp_get_window', $from_id);
+} elseif ($user['step'] === "forapp_get_window" && $adminrulecheck['rule'] == "administrator") {
+    if (!ctype_digit($text) || intval($text) < 5 || intval($text) > 1440) {
+        sendmessage($from_id, $textbotlang['Admin']['forapp']['invalidWindow'], $backadmin, 'HTML');
+        return;
+    }
+    config_set('pay', 'forapp_window_min', (string) intval($text));
+    step('home', $from_id);
+    [$forappText, $forappKb] = forapp_admin_view();
+    sendmessage($from_id, $forappText, $forappKb, 'HTML');
 } elseif (preg_match('/^paygw(toggle)?-(\w+)$/', $datain, $gatewayMatch) && isset($paymentGateways[$gatewayMatch[2]]) && $adminrulecheck['rule'] == "administrator") {
     [, $isToggle, $gatewayKey] = $gatewayMatch;
     $gateway = $paymentGateways[$gatewayKey];

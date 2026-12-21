@@ -644,6 +644,76 @@ function pay_user_lists_locked(callable $fn)
         }
     }
 }
+function forapp_unique_card_amount(int $baseAmount, int $windowMinutes = 30): int
+{
+    global $pdo;
+    $windowMinutes = max(5, min(1440, $windowMinutes));
+    $cutoff = date('Y/m/d H:i:s', time() - ($windowMinutes * 60));
+    $stmt = $pdo->prepare(
+        "SELECT CAST(price AS UNSIGNED) AS p FROM payment_report
+         WHERE Payment_Method = 'cart to cart'
+           AND payment_Status = 'Unpaid'
+           AND time >= ?"
+    );
+    $stmt->execute([$cutoff]);
+    $taken = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $p) {
+        $taken[(int) $p] = true;
+    }
+    for ($i = 0; $i < 500; $i++) {
+        $candidate = $baseAmount + random_int(101, 999);
+        if (!isset($taken[$candidate])) {
+            return $candidate;
+        }
+    }
+    for ($offset = 1; $offset <= 999; $offset++) {
+        $candidate = $baseAmount + $offset;
+        if (!isset($taken[$candidate])) {
+            return $candidate;
+        }
+    }
+    for ($offset = 1000; $offset <= 1999; $offset++) {
+        $candidate = $baseAmount + $offset;
+        if (!isset($taken[$candidate])) {
+            return $candidate;
+        }
+    }
+
+    return $baseAmount + random_int(2000, 9999);
+}
+function forapp_admin_view(): array
+{
+    global $textbotlang, $domainhosts;
+    $status = config_get('pay', 'forapp_status', 'offforapp') === 'onforapp';
+    $apiKey = trim((string) config_get('pay', 'forapp_api_key', ''));
+    $unit = config_get('pay', 'forapp_unit', 'rial') === 'toman' ? 'toman' : 'rial';
+    $windowMin = max(5, min(1440, intval(config_get('pay', 'forapp_window_min', '30'))));
+    $webhookUrl = 'https://' . rtrim((string) $domainhosts, '/') . '/payment/forapp_webhook.php';
+    $statusLabel = $textbotlang['Admin']['Status'][$status ? 'statuson' : 'statusoff'];
+    $unitLabel = $textbotlang['Admin']['forapp'][$unit === 'toman' ? 'unitToman' : 'unitRial'];
+    $keyDisplay = ($apiKey !== '' && $apiKey !== '0') ? $apiKey : $textbotlang['Admin']['forapp']['keyNotSet'];
+    $text = sprintf(
+        $textbotlang['Admin']['forapp']['overview'],
+        $statusLabel,
+        $unitLabel,
+        $windowMin,
+        $webhookUrl,
+        $keyDisplay
+    );
+    $keyboard = json_encode([
+        'inline_keyboard' => [
+            [['text' => $textbotlang['Admin']['forapp']['btnToggle'] . ' ' . $statusLabel, 'callback_data' => 'forapp_toggle']],
+            [
+                ['text' => $textbotlang['Admin']['forapp']['btnGenKey'], 'callback_data' => 'forapp_genkey'],
+                ['text' => $textbotlang['Admin']['forapp']['btnUnit'] . ' ' . $unitLabel, 'callback_data' => 'forapp_toggle_unit'],
+            ],
+            [['text' => sprintf($textbotlang['Admin']['forapp']['btnWindow'], $windowMin), 'callback_data' => 'forapp_set_window']],
+            [['text' => $textbotlang['keyboard']['backToGateways'], 'callback_data' => 'paygw-card']],
+        ],
+    ]);
+
+    return [$text, $keyboard];
+}
 function card_autoconfirm_mode(): string
 {
     return config_get('pay', 'autoconfirm_mode') === 'whitelist' ? 'whitelist' : 'blacklist';
