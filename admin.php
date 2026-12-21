@@ -4770,10 +4770,13 @@ if ($datain == "settimecornremove" && $adminrulecheck['rule'] == "administrator"
     step('home', $from_id);
 } elseif ($datain == "paygwlist" && $adminrulecheck['rule'] == "administrator") {
     Editmessagetext($from_id, $message_id, $textbotlang['Admin']['gateway']['intro'], paymentGatewaysKeyboard());
-} elseif (in_array($datain, ["forapp_menu", "forapp_toggle", "forapp_genkey", "forapp_toggle_unit"], true) && $adminrulecheck['rule'] == "administrator") {
+} elseif (in_array($datain, ["forapp_menu", "forapp_toggle", "forapp_toggle_manual", "forapp_genkey", "forapp_toggle_unit"], true) && $adminrulecheck['rule'] == "administrator") {
     if ($datain === "forapp_toggle") {
         $next = config_get('pay', 'forapp_status', 'offforapp') === 'onforapp' ? 'offforapp' : 'onforapp';
         config_set('pay', 'forapp_status', $next);
+    } elseif ($datain === "forapp_toggle_manual") {
+        $next = config_get('pay', 'forapp_manual_receipt', 'on') === 'on' ? 'off' : 'on';
+        config_set('pay', 'forapp_manual_receipt', $next);
     } elseif ($datain === "forapp_genkey") {
         config_set('pay', 'forapp_api_key', bin2hex(random_bytes(16)));
     } elseif ($datain === "forapp_toggle_unit") {

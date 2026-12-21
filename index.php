@@ -4966,6 +4966,7 @@ $date = time();
         /* freed */
         $cardQuery = null;
         $forappEnabled = config_get('pay', 'forapp_status', 'offforapp') === 'onforapp';
+        $forappManualReceipt = config_get('pay', 'forapp_manual_receipt', 'on') === 'on';
         $forappUnit = config_get('pay', 'forapp_unit', 'rial') === 'toman' ? 'toman' : 'rial';
         $forappWindowMin = max(5, min(1440, intval(config_get('pay', 'forapp_window_min', '30'))));
         $payablePrice = intval(round(floatval($user['Processing_value'])));
@@ -4973,11 +4974,16 @@ $date = time();
             $payablePrice = forapp_unique_card_amount($payablePrice, $forappWindowMin);
         }
         $valueprice = number_format($payablePrice);
+        $forappFooter = $forappManualReceipt
+            ? 'اگر مبلغ دیگری واریز کردید یا تایید خودکار انجام نشد، از دکمه «📎 ارسال دستی رسید» استفاده کنید.'
+            : 'اگر مبلغ دیگری واریز کردید یا تایید خودکار انجام نشد، با پشتیبانی در ارتباط باشید.';
         $replacements = [
             '{price}' => $valueprice,
+            '{price_rial}' => number_format($payablePrice * 10),
             '{card_number}' => $card_number,
             '{name_card}' => $PaySettingname,
             '{minutes}' => $forappWindowMin,
+            '{footer}' => $forappFooter,
         ];
         $price_copy = (string) ($forappEnabled && $forappUnit === 'toman' ? $payablePrice : ($payablePrice * 10));
         $textcart = strtr($forappEnabled ? $textbotlang['textbot']['cartForapp'] : $textbotlang['textbot']['cart'], $replacements);
@@ -4990,27 +4996,20 @@ $date = time();
         linkPaymentToOrder($randomString, $user);
         deletemessage($from_id, $message_id);
         $receiptBtnLabel = $forappEnabled ? $textbotlang['keyboard']['sendReceiptManually'] : $textbotlang['keyboard']['paidSendReceipt'];
+        $showManualReceiptBtn = !$forappEnabled || $forappManualReceipt;
+        $inlineRows = [];
         if ($setting['statuscopycart'] == "1" || $forappEnabled) {
-            $sendresidcart = json_encode([
-                'inline_keyboard' => [
-                    [
-                        ['text' => $textbotlang['keyboard']['copyCardNumber'], 'copy_text' => ["text" => (string) $card_number]],
-                        ['text' => $textbotlang['keyboard']['copyAmount'], 'copy_text' => ["text" => $price_copy]]
-                    ],
-                    [
-                        ['text' => $receiptBtnLabel, 'callback_data' => "sendresidcart-" . $randomString]
-                    ]
-                ]
-            ]);
-        } else {
-            $sendresidcart = json_encode([
-                'inline_keyboard' => [
-                    [
-                        ['text' => $receiptBtnLabel, 'callback_data' => "sendresidcart-" . $randomString]
-                    ]
-                ]
-            ]);
+            $inlineRows[] = [
+                ['text' => $textbotlang['keyboard']['copyCardNumber'], 'copy_text' => ["text" => (string) $card_number]],
+                ['text' => $textbotlang['keyboard']['copyAmount'], 'copy_text' => ["text" => $price_copy]]
+            ];
         }
+        if ($showManualReceiptBtn) {
+            $inlineRows[] = [
+                ['text' => $receiptBtnLabel, 'callback_data' => "sendresidcart-" . $randomString]
+            ];
+        }
+        $sendresidcart = !empty($inlineRows) ? json_encode(['inline_keyboard' => $inlineRows]) : null;
         sendGatewayTutorial($from_id, "helpcart");
         $message_id = telegram('sendmessage', [
             'chat_id' => $from_id,
@@ -5674,9 +5673,43 @@ $date = time();
         return;
     }
     if ($payemntcheck['payment_Status'] == "expire") {
-        sendmessage($from_id, $textbotlang['users']['Balance']['transactionExpired'], null, 'HTML');
+        deletemessage($from_id, $message_id);
+        if ($callback_query_id) {
+            telegram('answerCallbackQuery', [
+                'callback_query_id' => $callback_query_id,
+                'text' => strip_tags($textbotlang['users']['Balance']['transactionExpired']),
+                'show_alert' => true,
+            ]);
+        }
         return;
     }
+    $forappEnabledCheck = config_get('pay', 'forapp_status', 'offforapp') === 'onforapp';
+    if (
+        $forappEnabledCheck &&
+        $payemntcheck['Payment_Method'] === 'cart to cart' &&
+        $payemntcheck['payment_Status'] === 'Unpaid' &&
+        ($payemntcheck['dec_not_confirmed'] ?? '') !== 'manual_receipt'
+    ) {
+        $forappWindowMinCheck = max(5, min(1440, intval(config_get('pay', 'forapp_window_min', '30'))));
+        $orderTimestamp = strtotime(str_replace('/', '-', (string) $payemntcheck['time']));
+        if ($orderTimestamp !== false && $orderTimestamp < (time() - ($forappWindowMinCheck * 60))) {
+            $expireNowStmt = $pdo->prepare("UPDATE payment_report SET payment_Status = 'expire' WHERE id_order = ? AND payment_Status = 'Unpaid'");
+            $expireNowStmt->execute([$payemntcheck['id_order']]);
+            clearSelectCache('payment_report');
+            deletemessage($from_id, $message_id);
+            if ($callback_query_id) {
+                telegram('answerCallbackQuery', [
+                    'callback_query_id' => $callback_query_id,
+                    'text' => strip_tags($textbotlang['users']['Balance']['transactionExpired']),
+                    'show_alert' => true,
+                ]);
+            }
+            return;
+        }
+    }
+    $markManualStmt = $pdo->prepare("UPDATE payment_report SET dec_not_confirmed = 'manual_receipt' WHERE id_order = ? AND payment_Status = 'Unpaid'");
+    $markManualStmt->execute([$payemntcheck['id_order']]);
+    clearSelectCache('payment_report');
     deletemessage($from_id, $message_id);
     sendmessage($from_id, $textbotlang['users']['Balance']['askReceiptImage'], $backuser, 'HTML');
     step('cart_to_cart_user', $from_id);

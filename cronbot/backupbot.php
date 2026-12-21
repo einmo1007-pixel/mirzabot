@@ -205,6 +205,7 @@ if (!$isDumped) {
         'chat_id' => $setting['Channel_Report'],
         'message_thread_id' => $reportbackup,
         'text' => $textbotlang['keyboard']['backupError'],
+        'parse_mode' => 'HTML',
     ]);
     return;
 }

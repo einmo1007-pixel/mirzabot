@@ -685,16 +685,19 @@ function forapp_admin_view(): array
 {
     global $textbotlang, $domainhosts;
     $status = config_get('pay', 'forapp_status', 'offforapp') === 'onforapp';
+    $manualReceipt = config_get('pay', 'forapp_manual_receipt', 'on') === 'on';
     $apiKey = trim((string) config_get('pay', 'forapp_api_key', ''));
     $unit = config_get('pay', 'forapp_unit', 'rial') === 'toman' ? 'toman' : 'rial';
     $windowMin = max(5, min(1440, intval(config_get('pay', 'forapp_window_min', '30'))));
     $webhookUrl = 'https://' . rtrim((string) $domainhosts, '/') . '/payment/forapp_webhook.php';
     $statusLabel = $textbotlang['Admin']['Status'][$status ? 'statuson' : 'statusoff'];
+    $manualLabel = $textbotlang['Admin']['Status'][$manualReceipt ? 'statuson' : 'statusoff'];
     $unitLabel = $textbotlang['Admin']['forapp'][$unit === 'toman' ? 'unitToman' : 'unitRial'];
     $keyDisplay = ($apiKey !== '' && $apiKey !== '0') ? $apiKey : $textbotlang['Admin']['forapp']['keyNotSet'];
     $text = sprintf(
         $textbotlang['Admin']['forapp']['overview'],
         $statusLabel,
+        $manualLabel,
         $unitLabel,
         $windowMin,
         $webhookUrl,
@@ -703,6 +706,7 @@ function forapp_admin_view(): array
     $keyboard = json_encode([
         'inline_keyboard' => [
             [['text' => $textbotlang['Admin']['forapp']['btnToggle'] . ' ' . $statusLabel, 'callback_data' => 'forapp_toggle']],
+            [['text' => ($textbotlang['Admin']['forapp']['btnManualReceipt'] ?? '📎 ارسال دستی رسید:') . ' ' . $manualLabel, 'callback_data' => 'forapp_toggle_manual']],
             [
                 ['text' => $textbotlang['Admin']['forapp']['btnGenKey'], 'callback_data' => 'forapp_genkey'],
                 ['text' => $textbotlang['Admin']['forapp']['btnUnit'] . ' ' . $unitLabel, 'callback_data' => 'forapp_toggle_unit'],
@@ -1530,6 +1534,7 @@ function DirectPayment($order_id, $image = 'images.jpg')
                     'chat_id' => $setting['Channel_Report'],
                     'message_thread_id' => $otherreport,
                     'text' => $text_report,
+                    'parse_mode' => 'HTML',
                 ]);
             }
         }
@@ -1691,6 +1696,7 @@ function DirectPayment($order_id, $image = 'images.jpg')
                     'chat_id' => $setting['Channel_Report'],
                     'message_thread_id' => $otherreport,
                     'text' => $text_report,
+                    'parse_mode' => 'HTML',
                 ]);
             }
         }
@@ -1851,6 +1857,7 @@ function DirectPayment($order_id, $image = 'images.jpg')
                 'chat_id' => $setting['Channel_Report'],
                 'message_thread_id' => $otherservice,
                 'text' => $text_report,
+                'parse_mode' => 'HTML',
             ]);
         }
     } else {

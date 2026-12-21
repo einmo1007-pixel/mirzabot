@@ -539,6 +539,7 @@ if (isset($datain) && $datain == "direct_pay_start") {
         $randomStringOrder = bin2hex(random_bytes(5));
         
         $forappEnabled = config_get('pay', 'forapp_status', 'offforapp') === 'onforapp';
+        $forappManualReceipt = config_get('pay', 'forapp_manual_receipt', 'on') === 'on';
         $forappUnit = config_get('pay', 'forapp_unit', 'rial') === 'toman' ? 'toman' : 'rial';
         $forappWindowMin = max(5, min(1440, intval(config_get('pay', 'forapp_window_min', '30'))));
         if ($forappEnabled) {
@@ -552,26 +553,31 @@ if (isset($datain) && $datain == "direct_pay_start") {
         $Payment_Method = "cart to cart";
         $stmtPay->execute([$from_id, $randomStringOrder, $dateacc, $payable_amount, $payment_Status, $Payment_Method, $invoice_ref]);
 
+        $forappFooter = $forappManualReceipt
+            ? 'اگر مبلغ دیگری واریز کردید یا تایید خودکار انجام نشد، از دکمه «📎 ارسال دستی رسید» استفاده کنید.'
+            : 'اگر مبلغ دیگری واریز کردید یا تایید خودکار انجام نشد، با پشتیبانی در ارتباط باشید.';
         $replacements = [
             '{price}' => $valueprice,
+            '{price_rial}' => number_format(intval($payable_amount) * 10),
             '{card_number}' => $card_number,
             '{name_card}' => $PaySettingname,
             '{minutes}' => $forappWindowMin,
+            '{footer}' => $forappFooter,
         ];
         $textcart = strtr($forappEnabled ? $textbotlang['textbot']['cartForapp'] : $textbotlang['textbot']['cart'], $replacements);
         $receiptBtnLabel = $forappEnabled ? $textbotlang['keyboard']['sendReceiptManually'] : $textbotlang['keyboard']['paidSendReceipt'];
-
-        $sendresidcart = json_encode([
-            'inline_keyboard' => [
-                [
-                    ['text' => $textbotlang['keyboard']['copyCardNumber'], 'copy_text' => ["text" => (string) $card_number]],
-                    ['text' => $textbotlang['keyboard']['copyAmount'], 'copy_text' => ["text" => $price_copy]]
-                ],
-                [
-                    ['text' => $receiptBtnLabel, 'callback_data' => "sendresidcart-" . $randomStringOrder]
-                ]
-            ]
-        ]);
+        $inlineRows = [
+            [
+                ['text' => $textbotlang['keyboard']['copyCardNumber'], 'copy_text' => ["text" => (string) $card_number]],
+                ['text' => $textbotlang['keyboard']['copyAmount'], 'copy_text' => ["text" => $price_copy]]
+            ],
+        ];
+        if (!$forappEnabled || $forappManualReceipt) {
+            $inlineRows[] = [
+                ['text' => $receiptBtnLabel, 'callback_data' => "sendresidcart-" . $randomStringOrder]
+            ];
+        }
+        $sendresidcart = json_encode(['inline_keyboard' => $inlineRows]);
         
         $sql = "UPDATE user SET step = 'cart_to_cart_user' WHERE id = ?";
         $stmt = $pdo->prepare($sql);

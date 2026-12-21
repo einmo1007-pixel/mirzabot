@@ -15,9 +15,25 @@ $forappEnabled = config_get('pay', 'forapp_status', 'offforapp') === 'onforapp';
 if ($forappEnabled) {
     $windowMin = max(5, min(1440, intval(config_get('pay', 'forapp_window_min', '30'))));
     $forappCutoff = date('Y/m/d H:i:s', time() - ($windowMin * 60));
-    $forappStmt = $pdo->prepare("SELECT * FROM payment_report WHERE time < :cutoff AND payment_Status = 'Unpaid' AND Payment_Method = 'cart to cart'");
+    $forappStmt = $pdo->prepare(
+        "SELECT * FROM payment_report
+         WHERE time < :cutoff
+           AND payment_Status = 'Unpaid'
+           AND Payment_Method = 'cart to cart'
+           AND (dec_not_confirmed IS NULL OR dec_not_confirmed != 'manual_receipt')"
+    );
     $forappStmt->execute([':cutoff' => $forappCutoff]);
+    $userStateStmt = $pdo->prepare("SELECT step, Processing_value FROM user WHERE id = ? LIMIT 1");
     while ($result = $forappStmt->fetch(PDO::FETCH_ASSOC)) {
+        $userStateStmt->execute([$result['id_user']]);
+        $userState = $userStateStmt->fetch(PDO::FETCH_ASSOC);
+        if (
+            is_array($userState) &&
+            $userState['step'] === 'cart_to_cart_user' &&
+            (string) $userState['Processing_value'] === (string) $result['id_order']
+        ) {
+            continue;
+        }
         $expireStmt->execute([$result['id_order']]);
         if ($expireStmt->rowCount() === 0) {
             continue;

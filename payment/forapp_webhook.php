@@ -122,19 +122,6 @@ $paymentreports = config_get('topic', 'paymentreport');
 $bankName = trim((string) ($data['bank'] ?? ''));
 
 if (count($matches) === 0) {
-    if (!empty($setting['Channel_Report'])) {
-        $msg = sprintf(
-            $textbotlang['Admin']['reportgroup']['forappUnmatched'],
-            number_format($amountToman),
-            htmlspecialchars($bankName, ENT_QUOTES, 'UTF-8')
-        );
-        telegram('sendmessage', [
-            'chat_id' => $setting['Channel_Report'],
-            'message_thread_id' => $paymentreports,
-            'text' => $msg,
-            'parse_mode' => 'HTML',
-        ]);
-    }
     forapp_respond(200, 'unmatched');
 }
 
