@@ -39,7 +39,22 @@ if ($forappEnabled) {
             continue;
         }
         deletemessage($result['id_user'], $result['message_id']);
-        sendmessage($result['id_user'], $textbotlang['users']['Balance']['transactionExpired'], null, 'HTML');
+        $expiredTemplate = $textbotlang['users']['Balance']['transactionExpiredForapp'] ?? $textbotlang['users']['Balance']['transactionExpired'];
+        $expiredText = sprintf($expiredTemplate, $windowMin);
+        $replyParams = [
+            'chat_id' => $result['id_user'],
+            'text' => $expiredText,
+            'parse_mode' => 'HTML',
+        ];
+        $decNote = (string) ($result['dec_not_confirmed'] ?? '');
+        if (str_starts_with($decNote, 'pre_msg:')) {
+            $preMsgId = intval(substr($decNote, 8));
+            if ($preMsgId > 0) {
+                $replyParams['reply_to_message_id'] = $preMsgId;
+                $replyParams['allow_sending_without_reply'] = true;
+            }
+        }
+        telegram('sendmessage', $replyParams);
     }
 }
 

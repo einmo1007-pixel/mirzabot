@@ -334,6 +334,7 @@ if (isset($text) && strpos($text, "/start buy_") === 0) {
 }
 
 if (isset($datain) && $datain == "direct_pay_start") {
+    config_set('pay_premsg', (string) $from_id, (string) intval($message_id));
     
     $stmtRefresh = $pdo->prepare("SELECT Processing_value, Processing_value_one, Processing_value_tow, Balance, agent, pricediscount, affiliates, number, first_name, number_username FROM user WHERE id = :id LIMIT 1");
     $stmtRefresh->execute([':id' => $from_id]);
@@ -548,10 +549,15 @@ if (isset($datain) && $datain == "direct_pay_start") {
         }
         $price_copy = (string) ($forappEnabled && $forappUnit === 'toman' ? intval($payable_amount) : (intval($payable_amount) * 10));
 
-        $stmtPay = $pdo->prepare("INSERT INTO payment_report (id_user,id_order,time,price,payment_Status,Payment_Method,id_invoice) VALUES (?,?,?,?,?,?,?)");
+        $preMsgId = $forappEnabled ? intval(config_get('pay_premsg', (string) $from_id, '0')) : 0;
+        $preMsgMarker = $preMsgId > 0 ? ('pre_msg:' . $preMsgId) : null;
+        $stmtPay = $pdo->prepare("INSERT INTO payment_report (id_user,id_order,time,price,payment_Status,Payment_Method,id_invoice,dec_not_confirmed) VALUES (?,?,?,?,?,?,?,?)");
         $payment_Status = "Unpaid";
         $Payment_Method = "cart to cart";
-        $stmtPay->execute([$from_id, $randomStringOrder, $dateacc, $payable_amount, $payment_Status, $Payment_Method, $invoice_ref]);
+        $stmtPay->execute([$from_id, $randomStringOrder, $dateacc, $payable_amount, $payment_Status, $Payment_Method, $invoice_ref, $preMsgMarker]);
+        if ($preMsgId > 0) {
+            config_set('pay_premsg', (string) $from_id, '0');
+        }
 
         $forappFooter = $forappManualReceipt
             ? 'اگر مبلغ دیگری واریز کردید یا تایید خودکار انجام نشد، از دکمه «📎 ارسال دستی رسید» استفاده کنید.'

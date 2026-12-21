@@ -4050,6 +4050,7 @@ $date = time();
     step('payment', $from_id);
 } elseif ($user['step'] == "payment" && ($datain == "confirmandgetservice" || $datain == "confirmandgetserviceDiscount")) {
     $userdate = json_decode($user['Processing_value'], true);
+    config_set('pay_premsg', (string) $from_id, (string) intval($message_id));
     Editmessagetext($from_id, $message_id, $text_inline, json_encode(['inline_keyboard' => []]));
     // $pats for customm service
     $parts = explode("_", $user['Processing_value_one']);
@@ -4989,10 +4990,15 @@ $date = time();
         $textcart = strtr($forappEnabled ? $textbotlang['textbot']['cartForapp'] : $textbotlang['textbot']['cart'], $replacements);
         $dateacc = date('Y/m/d H:i:s');
         $randomString = bin2hex(random_bytes(5));
-        $stmt = $pdo->prepare("INSERT INTO payment_report (id_user,id_order,time,price,payment_Status,Payment_Method) VALUES (?,?,?,?,?,?)");
+        $preMsgId = $forappEnabled ? intval(config_get('pay_premsg', (string) $from_id, '0')) : 0;
+        $preMsgMarker = $preMsgId > 0 ? ('pre_msg:' . $preMsgId) : null;
+        $stmt = $pdo->prepare("INSERT INTO payment_report (id_user,id_order,time,price,payment_Status,Payment_Method,dec_not_confirmed) VALUES (?,?,?,?,?,?,?)");
         $payment_Status = "Unpaid";
         $Payment_Method = "cart to cart";
-        $stmt->execute([$from_id, $randomString, $dateacc, $payablePrice, $payment_Status, $Payment_Method]);
+        $stmt->execute([$from_id, $randomString, $dateacc, $payablePrice, $payment_Status, $Payment_Method, $preMsgMarker]);
+        if ($preMsgId > 0) {
+            config_set('pay_premsg', (string) $from_id, '0');
+        }
         linkPaymentToOrder($randomString, $user);
         deletemessage($from_id, $message_id);
         $receiptBtnLabel = $forappEnabled ? $textbotlang['keyboard']['sendReceiptManually'] : $textbotlang['keyboard']['paidSendReceipt'];
@@ -5698,9 +5704,10 @@ $date = time();
             clearSelectCache('payment_report');
             deletemessage($from_id, $message_id);
             if ($callback_query_id) {
+                $expiredPopupTemplate = $textbotlang['users']['Balance']['transactionExpiredForapp'] ?? $textbotlang['users']['Balance']['transactionExpired'];
                 telegram('answerCallbackQuery', [
                     'callback_query_id' => $callback_query_id,
-                    'text' => strip_tags($textbotlang['users']['Balance']['transactionExpired']),
+                    'text' => strip_tags(sprintf($expiredPopupTemplate, $forappWindowMinCheck)),
                     'show_alert' => true,
                 ]);
             }
