@@ -16,5 +16,4 @@ cronbot/.run.lock
 *.xlsx
 graphify-out
 docs
-/lang/override/
 /deploy.sh
