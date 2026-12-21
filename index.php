@@ -4990,13 +4990,14 @@ $date = time();
         $textcart = strtr($forappEnabled ? $textbotlang['textbot']['cartForapp'] : $textbotlang['textbot']['cart'], $replacements);
         $dateacc = date('Y/m/d H:i:s');
         $randomString = bin2hex(random_bytes(5));
-        $preMsgId = $forappEnabled ? intval(config_get('pay_premsg', (string) $from_id, '0')) : 0;
+        $isOrderCheckoutStep = in_array($user['step'], ['get_step_payment_buy', 'get_step_payment_service'], true);
+        $preMsgId = ($forappEnabled && $isOrderCheckoutStep) ? intval(config_get('pay_premsg', (string) $from_id, '0')) : 0;
         $preMsgMarker = $preMsgId > 0 ? ('pre_msg:' . $preMsgId) : null;
         $stmt = $pdo->prepare("INSERT INTO payment_report (id_user,id_order,time,price,payment_Status,Payment_Method,dec_not_confirmed) VALUES (?,?,?,?,?,?,?)");
         $payment_Status = "Unpaid";
         $Payment_Method = "cart to cart";
         $stmt->execute([$from_id, $randomString, $dateacc, $payablePrice, $payment_Status, $Payment_Method, $preMsgMarker]);
-        if ($preMsgId > 0) {
+        if ($isOrderCheckoutStep && $preMsgId > 0) {
             config_set('pay_premsg', (string) $from_id, '0');
         }
         linkPaymentToOrder($randomString, $user);

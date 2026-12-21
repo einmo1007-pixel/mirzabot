@@ -595,7 +595,8 @@ if (isset($datain) && $datain == "direct_pay_start") {
         $stmt->execute([$from_id]);
         
         deletemessage($from_id, $message_id);
-        sendmessage($from_id, $textcart, $sendresidcart, 'HTML');
+        $cardMsgResponse = sendmessage($from_id, $textcart, $sendresidcart, 'HTML');
+        updatePaymentMessageId($cardMsgResponse, $randomStringOrder);
         return; 
     } else {
         sendmessage($from_id, $textbotlang['users']['Balance']['noActiveCard'], null, 'HTML');
