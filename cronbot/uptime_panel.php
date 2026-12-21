@@ -11,10 +11,9 @@ $textbotlang = languagechange();
 
 $admin_ids = select("admin", "id_admin",null,null,"FETCH_COLUMN");
 $marzbanlist = select("marzban_panel", "*",null ,null ,"fetchAll");
-$setting = select("setting", "*");
+$setting = config_all('setting');
 $status_cron = json_decode($setting['cron_status'],true);
 if(!$status_cron['uptime_panel'])return;
-$inbounds = [];
 foreach($marzbanlist as $location){
     $parsed_url = parse_url($location['url_panel']);
     if ($parsed_url && isset($parsed_url['host'])) {

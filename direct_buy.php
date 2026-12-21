@@ -198,7 +198,7 @@ $discount_text = "🎉 <b>تبریک! هدیه‌ی ۳۰٪ تخفیف ویژه،
         update("user", "number_username", $value, "id", $from_id);
         if (in_array(usernameMethodKey($marzban_list_get['MethodUsername']), ['customTextSequential', 'agentCustomTextSequential'], true)) {
             $value = intval($setting['numbercount']) + 1;
-            update("setting", "numbercount", $value);
+            config_set('setting', "numbercount", $value);
         }
     }
     
@@ -467,7 +467,7 @@ if (isset($datain) && $datain == "direct_pay_start") {
             update("user", "number_username", $value, "id", $from_id);
             if (in_array(usernameMethodKey($marzban_list_get['MethodUsername']), ['customTextSequential', 'agentCustomTextSequential'], true)) {
                 $value = intval($setting['numbercount']) + 1;
-                update("setting", "numbercount", $value);
+                config_set('setting', "numbercount", $value);
             }
         }
 

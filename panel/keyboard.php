@@ -37,7 +37,7 @@ if ($method == "POST" && is_array($keyboard)) {
         exit;
     }
     $keyboardmain = ['keyboard' => $keyboard];
-    update("setting", "keyboardmain", json_encode($keyboardmain), null, null);
+    config_set('setting', "keyboardmain", json_encode($keyboardmain));
     echo json_encode(['ok' => true]);
     exit;
 }
@@ -46,15 +46,14 @@ $action = filter_input(INPUT_GET, 'action');
 if ($action === "reaset") {
     csrf_check_get();
     $default_kb = '{"keyboard":[[{"text":"text_sell"},{"text":"text_extend"}],[{"text":"text_usertest"},{"text":"text_wheel_luck"}],[{"text":"text_Purchased_services"},{"text":"accountwallet"}],[{"text":"text_affiliates"},{"text":"text_Tariff_list"}],[{"text":"text_support"},{"text":"text_help"}],[{"text":"text_agentpanel"},{"text":"text_requestagent"}]]}';
-    update("setting", "keyboardmain", $default_kb, null, null);
+    config_set('setting', "keyboardmain", $default_kb);
     header('Location: keyboard.php');
     exit;
 }
 
 if ($method == "GET" && (isset($_GET['api']) || isset($_GET['ajax']) || (isset($_SERVER['HTTP_ACCEPT']) && strpos($_SERVER['HTTP_ACCEPT'], 'application/json') !== false))) {
     header('Content-Type: application/json; charset=utf-8');
-    $keyboardSetting = select("setting", "keyboardmain", null, null, "select");
-    $keyboardmain = json_decode($keyboardSetting['keyboardmain'] ?? '', true);
+    $keyboardmain = json_decode((string) config_get('setting', 'keyboardmain', ''), true);
     if (!is_array($keyboardmain) || !isset($keyboardmain['keyboard']) || !is_array($keyboardmain['keyboard'])) {
         $keyboardmain = ['keyboard' => []];
     }

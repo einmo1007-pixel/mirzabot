@@ -297,7 +297,7 @@ function syncReportTopics($chatId, $textbotlang)
         'backupfile' => $textbotlang['Admin']['report']['btnBackup'],
     ];
     foreach ($topicNames as $report => $name) {
-        $topicId = intval(select("topicid", "idreport", "report", $report, "select")['idreport'] ?? 0);
+        $topicId = intval(config_get('topic', $report) ?? 0);
         if ($topicId > 0) {
             $editTopic = telegram('editForumTopic', ['chat_id' => $chatId, 'message_thread_id' => $topicId, 'name' => $name]);
             usleep(150000);
@@ -310,7 +310,7 @@ function syncReportTopics($chatId, $textbotlang)
         if (!$createForumTopic['ok']) {
             return false;
         }
-        update("topicid", "idreport", $createForumTopic['result']['message_thread_id'], "report", $report);
+        config_set('topic', $report, $createForumTopic['result']['message_thread_id']);
     }
     return true;
 }
@@ -585,6 +585,91 @@ function select($table, $field, $whereField = null, $whereValue = null, $type = 
     return $result;
 }
 
+function config_all(string $scope, bool $fresh = false): array
+{
+    global $pdo;
+    static $cache = [];
+    if ($fresh || !isset($cache[$scope])) {
+        try {
+            $stmt = $pdo->prepare("SELECT name, value FROM config WHERE scope = ?");
+            $stmt->execute([$scope]);
+            $cache[$scope] = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
+        } catch (PDOException $e) {
+            error_log("Query failed: " . $e->getMessage());
+            return [];
+        }
+    }
+    return $cache[$scope];
+}
+
+function config_get(string $scope, string $name, $default = null)
+{
+    $all = config_all($scope);
+    return array_key_exists($name, $all) ? $all[$name] : $default;
+}
+
+function sendGatewayTutorial($chat_id, $settingName)
+{
+    $data = json_decode((string) config_get('pay', $settingName), true);
+    if (!is_array($data)) {
+        return;
+    }
+    if ($data['type'] == "text") {
+        sendmessage($chat_id, $data['text'], null, 'HTML');
+    } elseif ($data['type'] == "photo") {
+        sendphoto($chat_id, $data['photoid'], $data['text']);
+    } elseif ($data['type'] == "video") {
+        sendvideo($chat_id, $data['videoid'], $data['text']);
+    }
+}
+function pay_user_list(string $name): array
+{
+    $list = config_get('pay', $name);
+    $list = is_string($list) ? json_decode($list, true) : [];
+    return is_array($list) ? array_values(array_map('strval', $list)) : [];
+}
+function pay_user_list_save(string $name, array $list): void
+{
+    config_set('pay', $name, json_encode(array_values(array_unique(array_map('strval', $list)))));
+}
+function pay_user_lists_locked(callable $fn)
+{
+    global $pdo;
+    $got = (int) $pdo->query("SELECT GET_LOCK('paysetting_auto_lists', 5)")->fetchColumn();
+    try {
+        return $fn();
+    } finally {
+        if ($got === 1) {
+            $pdo->query("SELECT RELEASE_LOCK('paysetting_auto_lists')");
+        }
+    }
+}
+function card_autoconfirm_mode(): string
+{
+    return config_get('pay', 'autoconfirm_mode') === 'whitelist' ? 'whitelist' : 'blacklist';
+}
+function card_autoconfirm_allowed($userId): bool
+{
+    $id = (string) $userId;
+    if (in_array($id, pay_user_list('Exception_auto_cart'), true)) {
+        return false;
+    }
+    if (card_autoconfirm_mode() === 'whitelist') {
+        return in_array($id, pay_user_list('Whitelist_auto_cart'), true);
+    }
+    return true;
+}
+function config_set(string $scope, string $name, $value): void
+{
+    global $pdo;
+    if (is_array($value)) {
+        $value = json_encode($value, JSON_UNESCAPED_UNICODE);
+    }
+    $value = $value === null ? null : (string) $value;
+    $pdo->prepare("INSERT INTO config (scope, name, value) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)")->execute([$scope, $name, $value]);
+    config_all($scope, true);
+}
+
 function rowExists($table, $field, $value)
 {
     global $pdo;
@@ -603,12 +688,9 @@ function rowExists($table, $field, $value)
 }
 function getPaySettingValue($name, $default = null)
 {
-    $rows = select("PaySetting", "*", null, null, "fetchAll");
-    if (is_array($rows)) {
-        foreach ($rows as $row) {
-            if (isset($row['NamePay']) && strcasecmp(trim((string) $row['NamePay']), trim((string) $name)) === 0) {
-                return array_key_exists('ValuePay', $row) ? $row['ValuePay'] : $default;
-            }
+    foreach (config_all('pay') as $payName => $payValue) {
+        if (strcasecmp(trim((string) $payName), trim((string) $name)) === 0) {
+            return $payValue;
         }
     }
 
@@ -703,13 +785,13 @@ function updatePaymentMessageId($response, $orderId)
         return false;
     }
 
-    update("Payment_report", "message_id", intval($response['result']['message_id']), "id_order", $orderId);
+    update("payment_report", "message_id", intval($response['result']['message_id']), "id_order", $orderId);
     return true;
 }
 function nowPayments($payment, $price_amount, $order_id, $order_description)
 {
     global $domainhosts;
-    $apinowpayments = select("PaySetting", "*", "NamePay", "marchent_tronseller", "select")['ValuePay'];
+    $apinowpayments = config_get('pay', "marchent_tronseller");
     $curl = curl_init();
     curl_setopt_array($curl, array(
         CURLOPT_URL => 'https://api.nowpayments.io/v1/' . $payment,
@@ -737,7 +819,7 @@ function nowPayments($payment, $price_amount, $order_id, $order_description)
 }
 function StatusPayment($paymentid)
 {
-    $apinowpayments = select("PaySetting", "*", "NamePay", "marchent_tronseller", "select")['ValuePay'];
+    $apinowpayments = config_get('pay', "marchent_tronseller");
     $curl = curl_init();
     curl_setopt_array($curl, array(
         CURLOPT_URL => 'https://api.nowpayments.io/v1/payment/' . $paymentid,
@@ -780,6 +862,77 @@ function channel(array $id_channel)
         return $channel_link;
     }
 }
+function statsOverallText()
+{
+    global $pdo, $textbotlang;
+    $testName = $textbotlang['common']['labels']['testServiceName'];
+    $users = $pdo->query("SELECT COUNT(*) AS total, SUM(Balance) AS balance, SUM(agent != 'f') AS agents, SUM(agent = 'n') AS agents_n, SUM(agent = 'n2') AS agents_n2 FROM user")->fetch(PDO::FETCH_ASSOC);
+    $sumpanel = select("marzban_panel", "*", null, null, "count");
+    $stmt = $pdo->prepare("SELECT COUNT(*) AS count, SUM(price_product) AS sum FROM invoice WHERE Status != 'Unpaid' AND name_product != ?");
+    $stmt->execute([$testName]);
+    $sold = $stmt->fetch(PDO::FETCH_ASSOC);
+    $stmt = $pdo->prepare("SELECT COUNT(*) AS count, SUM(price_product) AS sum, SUM(IF(time_sell BETWEEN ? AND ?, price_product, 0)) AS yesterday FROM invoice WHERE Status IN ('active', 'end_of_time', 'end_of_volume', 'sendedwarn', 'send_on_hold') AND name_product != ?");
+    $stmt->execute([strtotime('yesterday'), strtotime('today') - 1, $testName]);
+    $active = $stmt->fetch(PDO::FETCH_ASSOC);
+    $statisticsorder = (int) $pdo->query("SELECT COUNT(DISTINCT id_user) FROM invoice WHERE Status != 'Unpaid'")->fetchColumn();
+    $stmt = $pdo->prepare("SELECT COUNT(*) FROM invoice WHERE name_product = ?");
+    $stmt->execute([$testName]);
+    $count_usertest = (int) $stmt->fetchColumn();
+    $extendsum = (float) $pdo->query("SELECT SUM(price) FROM service_other WHERE type = 'extend_user' AND COALESCE(status, '') NOT IN ('unpaid', 'failed')")->fetchColumn();
+    $invoicesum = (float) ($active['sum'] ?? 0);
+    $invoicesumall = (float) ($sold['sum'] ?? 0);
+    $statistics = (int) $users['total'];
+    $ratecustomer = $statistics > 0 ? round(($statisticsorder / $statistics) * 100, 2) : 0;
+    $avgbuy_customer = $statisticsorder > 0 ? number_format($invoicesum / $statisticsorder) : '0';
+    $monthe_buy = number_format((float) ($active['yesterday'] ?? 0) * 30);
+    $percent_of_extend = $invoicesum > 0 ? min(round(($extendsum / $invoicesum) * 100, 2), 100) : 0;
+    $paycount = "";
+    $paymentLabels = [
+        'cart to cart' => $textbotlang['textbot']['cartToCart'],
+        'aqayepardakht' => $textbotlang['textbot']['aqayePardakht'],
+        'zarinpal' => $textbotlang['textbot']['zarinPal'],
+        'arze digital offline' => $textbotlang['textbot']['nowPaymentTron'],
+        'Currency Rial 1' => $textbotlang['textbot']['iranPay2'],
+        'Currency Rial 2' => $textbotlang['textbot']['iranPay3'],
+        'Currency Rial 3' => $textbotlang['textbot']['iranPay1'],
+        'paymentnotverify' => $textbotlang['textbot']['paymentNotVerify'],
+        'Star Telegram' => $textbotlang['textbot']['starTelegram']
+    ];
+    foreach ($pdo->query("SELECT SUM(price) AS sumpay, Payment_Method, COUNT(price) AS countpay FROM payment_report WHERE payment_Status = 'paid' AND Payment_Method NOT IN ('add balance by admin','low balance by admin') GROUP BY Payment_Method") as $payment) {
+        $status_var = $paymentLabels[$payment['Payment_Method']] ?? $payment['Payment_Method'];
+        $paycount .= sprintf($textbotlang['Admin']['report']['gatewayRow'], $status_var, $payment['countpay'], $payment['sumpay']);
+    }
+    return sprintf($textbotlang['Admin']['stats']['overall'], $statistics, $statisticsorder, $count_usertest, $users['balance'], $sold['count'], $active['count'], number_format($invoicesumall, 0), $invoicesum, number_format($extendsum, 0), $ratecustomer, $avgbuy_customer, $monthe_buy, $percent_of_extend, $users['agents'], $users['agents_n'], $users['agents_n2'], $sumpanel, $paycount);
+}
+function statsRangeText($textKey, $start_time, $end_time)
+{
+    global $pdo, $textbotlang;
+    $testName = $textbotlang['common']['labels']['testServiceName'];
+    $range = [strtotime($start_time), strtotime($end_time)];
+    $stmt = $pdo->prepare("SELECT COUNT(*) AS count, SUM(price_product) AS sum FROM invoice WHERE time_sell BETWEEN ? AND ? AND Status != 'Unpaid' AND name_product != ?");
+    $stmt->execute([...$range, $testName]);
+    $orders = $stmt->fetch(PDO::FETCH_ASSOC);
+    $stmt = $pdo->prepare("SELECT COUNT(*) FROM invoice WHERE time_sell BETWEEN ? AND ? AND name_product = ?");
+    $stmt->execute([...$range, $testName]);
+    $count_test = (int) $stmt->fetchColumn();
+    $stmt = $pdo->prepare("SELECT type, COUNT(*) AS count, SUM(price) AS sum FROM service_other WHERE time BETWEEN ? AND ? AND type IN ('extend_user', 'extra_user', 'extra_time_user', 'change_location') AND (type = 'change_location' OR COALESCE(status, '') NOT IN ('unpaid', 'failed')) GROUP BY type");
+    $stmt->execute([$start_time, $end_time]);
+    $services = $stmt->fetchAll(PDO::FETCH_UNIQUE | PDO::FETCH_ASSOC);
+    $stmt = $pdo->prepare("SELECT COUNT(*) FROM user WHERE register BETWEEN ? AND ? AND register != 'none'");
+    $stmt->execute($range);
+    $countuser_new = (int) $stmt->fetchColumn();
+    $values = [$orders['count'], number_format((float) ($orders['sum'] ?? 0))];
+    foreach (['extend_user', 'extra_user', 'extra_time_user', 'change_location'] as $type) {
+        $values[] = $services[$type]['count'] ?? 0;
+        $values[] = number_format((float) ($services[$type]['sum'] ?? 0));
+    }
+    $values[] = $count_test;
+    $values[] = $countuser_new;
+    if ($textKey != 'lastHour') {
+        array_unshift($values, $start_time, $end_time);
+    }
+    return vsprintf($textbotlang['Admin']['stats'][$textKey], $values);
+}
 function isValidDate($date)
 {
     return (strtotime($date) != false);
@@ -790,7 +943,7 @@ function invoiceBelongsToUser($invoice, $userId)
 }
 function cubepayFeeValue()
 {
-    $raw = select("PaySetting", "ValuePay", "NamePay", "feeternado", "select")['ValuePay'] ?? '0';
+    $raw = config_get('pay', "feeternado") ?? '0';
 
     return (float) str_replace([',', '،'], '', (string) $raw);
 }
@@ -807,7 +960,7 @@ function cubepayApplyFee($base, $fee)
 }
 function cubepayPayableAmount($price)
 {
-    $status = select("PaySetting", "ValuePay", "NamePay", "feestatusternado", "select")['ValuePay'] ?? 'offfeeternado';
+    $status = config_get('pay', "feestatusternado") ?? 'offfeeternado';
     if ($status !== 'onfeeternado') {
         return intval($price);
     }
@@ -829,7 +982,41 @@ function abangatewayEndpoint(): ?string
     return rtrim($endpoint, '/');
 }
 
-function createPayiranpay4($price, $order_id)
+function abangatewayCardInvoice($pay, $order_id)
+{
+    global $textbotlang;
+
+    $number = preg_replace('/\D/', '', (string) ($pay['card']['number'] ?? ''));
+    $rial = intval($pay['payable_rial'] ?? 0);
+    $toman = intval($pay['payable_toman'] ?? 0);
+    $minutes = intval($pay['minutes_left'] ?? 0);
+    if (empty($pay['card_in_bot']) || $number === '' || $rial < 1 || $toman < 1 || $minutes < 1) {
+        return null;
+    }
+
+    $holder = htmlspecialchars(trim((string) ($pay['card']['holder'] ?? '')), ENT_QUOTES, 'UTF-8');
+    $bank = trim((string) ($pay['card']['bank'] ?? ''));
+    if ($bank !== '') {
+        $holder .= ' (' . htmlspecialchars($bank, ENT_QUOTES, 'UTF-8') . ')';
+    }
+
+    $lang = $textbotlang['users']['Balance'];
+    return [
+        'text' => sprintf($lang['abangatewayCardInvoice'], $order_id, $number, $holder, number_format($toman), $rial, $toman, $minutes),
+        'keyboard' => json_encode([
+            'inline_keyboard' => [
+                [['text' => $textbotlang['keyboard']['copyCardNumber'], 'copy_text' => ['text' => $number]]],
+                [
+                    ['text' => $textbotlang['keyboard']['abangatewayCopyRial'], 'copy_text' => ['text' => (string) $rial]],
+                    ['text' => $textbotlang['keyboard']['abangatewayCopyToman'], 'copy_text' => ['text' => (string) $toman]],
+                ],
+                [['text' => $lang['payments'], 'url' => $pay['payment_link']]],
+            ],
+        ]),
+    ];
+}
+
+function createPayiranpay4($price, $order_id, $user_id)
 {
     global $domainhosts;
 
@@ -853,6 +1040,7 @@ function createPayiranpay4($price, $order_id)
         CURLOPT_POSTFIELDS => json_encode([
             'amount' => intval($price),
             'order_id' => $order_id,
+            'user_id' => (string) $user_id,
             'callback_url' => "https://$domainhosts/payment/iranpay4.php",
         ], JSON_UNESCAPED_UNICODE),
     ]);
@@ -868,7 +1056,7 @@ function createPayiranpay4($price, $order_id)
 function cubepay($order_id, $price, $customer_user_id)
 {
     global $domainhosts;
-    $token_cubepay = select("PaySetting", "*", "NamePay", "apiternado", "select")['ValuePay'];
+    $token_cubepay = config_get('pay', "apiternado");
     $amount_toman = cubepayPayableAmount($price);
     $curl = curl_init();
     curl_setopt_array($curl, array(
@@ -951,7 +1139,7 @@ function formatBytes($bytes, $precision = 2): string
 }
 function generateUsername($from_id, $Metode, $username, $randomString, $text, $namecustome, $usernamecustom)
 {
-    $setting = select("setting", "*", null, null, "select");
+    $setting = config_all('setting');
     $user = select("user", "*", "id", $from_id, "select");
     if ($user == false) {
         $user = array('number_username' => '');
@@ -1037,12 +1225,54 @@ function addBalance($userId, $amount)
     $stmt->execute([$amount, $userId]);
     clearSelectCache('user');
 }
+function consumeDiscountCode($code, $userId): bool
+{
+    global $pdo;
+    $stmt = $pdo->prepare("UPDATE discountsell SET usedDiscount = CAST(usedDiscount AS UNSIGNED) + 1 WHERE codeDiscount = ? AND CAST(usedDiscount AS UNSIGNED) < CAST(limitDiscount AS UNSIGNED)");
+    $stmt->execute([$code]);
+    clearSelectCache('discountsell');
+    if ($stmt->rowCount() !== 1) {
+        return false;
+    }
+    $pdo->prepare("INSERT INTO giftcodeconsumed (id_user, code) VALUES (?, ?)")->execute([$userId, $code]);
+    return true;
+}
+function releaseDiscountCode($code, $userId): void
+{
+    global $pdo;
+    $pdo->prepare("UPDATE discountsell SET usedDiscount = CAST(usedDiscount AS UNSIGNED) - 1 WHERE codeDiscount = ? AND CAST(usedDiscount AS UNSIGNED) > 0")->execute([$code]);
+    $pdo->prepare("DELETE FROM giftcodeconsumed WHERE id_user = ? AND code = ? LIMIT 1")->execute([$userId, $code]);
+    clearSelectCache('discountsell');
+}
+function admin_order_price(array $owner, array $product): int
+{
+    $price = floatval($product['price_product']);
+    if (intval($owner['pricediscount'] ?? 0) != 0) {
+        $price = $price - ($price * $owner['pricediscount']) / 100;
+    }
+    return (int) max(0, round($price));
+}
 function cancelPendingGatewayOrders($id_user): void
 {
     global $pdo;
-    $stmt = $pdo->prepare("DELETE FROM invoice WHERE id_user = ? AND Status = 'unpaid' AND NOT EXISTS (SELECT 1 FROM Payment_report pr WHERE pr.id_order = invoice.id_payment AND pr.payment_Status IN ('Unpaid', 'waiting'))");
+    $pendingInvoice = "id_user = ? AND Status = 'unpaid' AND NOT EXISTS (SELECT 1 FROM payment_report pr WHERE pr.id_order = invoice.id_payment AND pr.payment_Status IN ('Unpaid', 'waiting'))";
+    $pendingService = "id_user = ? AND status = 'unpaid' AND NOT EXISTS (SELECT 1 FROM payment_report pr WHERE pr.id_order = service_other.id_payment AND pr.payment_Status IN ('Unpaid', 'waiting'))";
+    $stmt = $pdo->prepare("SELECT discount_code FROM invoice WHERE $pendingInvoice AND discount_code IS NOT NULL AND discount_code != ''");
     $stmt->execute([$id_user]);
-    $stmt = $pdo->prepare("DELETE FROM service_other WHERE id_user = ? AND status = 'unpaid' AND NOT EXISTS (SELECT 1 FROM Payment_report pr WHERE pr.id_order = service_other.id_payment AND pr.payment_Status IN ('Unpaid', 'waiting'))");
+    foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $code) {
+        releaseDiscountCode($code, $id_user);
+    }
+    $stmt = $pdo->prepare("SELECT value FROM service_other WHERE $pendingService");
+    $stmt->execute([$id_user]);
+    foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $value) {
+        $code = json_decode((string) $value, true)['discount_code'] ?? '';
+        if ($code !== '') {
+            releaseDiscountCode($code, $id_user);
+        }
+    }
+    $stmt = $pdo->prepare("DELETE FROM invoice WHERE $pendingInvoice");
+    $stmt->execute([$id_user]);
+    $stmt = $pdo->prepare("DELETE FROM service_other WHERE $pendingService");
     $stmt->execute([$id_user]);
     clearSelectCache('invoice');
     clearSelectCache('service_other');
@@ -1067,24 +1297,24 @@ function paymentOrder($order_id): array
 function claimPaymentPaid($order_id)
 {
     global $pdo;
-    $stmt = $pdo->prepare("UPDATE Payment_report SET payment_Status = 'paid' WHERE id_order = :id_order AND payment_Status <> 'paid'");
+    $stmt = $pdo->prepare("UPDATE payment_report SET payment_Status = 'paid' WHERE id_order = :id_order AND payment_Status <> 'paid'");
     $stmt->bindValue(':id_order', $order_id);
     $stmt->execute();
-    clearSelectCache('Payment_report');
+    clearSelectCache('payment_report');
     return $stmt->rowCount() >= 1;
 }
 
 function DirectPayment($order_id, $image = 'images.jpg')
 {
     global $pdo, $ManagePanel, $textbotlang, $keyboardextendfnished, $keyboard, $Confirm_pay, $from_id, $message_id;
-    $buyreport = select("topicid", "idreport", "report", "buyreport", "select")['idreport'];
+    $buyreport = config_get('topic', "buyreport");
     $admin_ids = select("admin", "id_admin", null, null, "FETCH_COLUMN");
-    $otherservice = select("topicid", "idreport", "report", "otherservice", "select")['idreport'];
-    $otherreport = select("topicid", "idreport", "report", "otherreport", "select")['idreport'];
-    $errorreport = select("topicid", "idreport", "report", "errorreport", "select")['idreport'];
-    $porsantreport = select("topicid", "idreport", "report", "porsantreport", "select")['idreport'];
-    $setting = select("setting", "*");
-    $Payment_report = select("Payment_report", "*", "id_order", $order_id, "select");
+    $otherservice = config_get('topic', "otherservice");
+    $otherreport = config_get('topic', "otherreport");
+    $errorreport = config_get('topic', "errorreport");
+    $porsantreport = config_get('topic', "porsantreport");
+    $setting = config_all('setting');
+    $Payment_report = select("payment_report", "*", "id_order", $order_id, "select");
     $format_price_cart = number_format($Payment_report['price']);
     $Balance_id = select("user", "*", "id", $Payment_report['id_user'], "select");
     $linkedOrder = paymentOrder($Payment_report['id_order']);
@@ -1114,6 +1344,12 @@ function DirectPayment($order_id, $image = 'images.jpg')
             addBalance($Balance_id['id'], min($paidAmount, $orderPrice));
             if ($orderType != "buy") {
                 update("service_other", "status", "failed", "id", $service_order['id']);
+                if (!empty($serviceParams['discount_code'])) {
+                    releaseDiscountCode($serviceParams['discount_code'], $Balance_id['id']);
+                }
+            } elseif (!empty($get_invoice['discount_code'])) {
+                releaseDiscountCode($get_invoice['discount_code'], $Balance_id['id']);
+                $pdo->prepare("UPDATE invoice SET discount_code = NULL WHERE id_invoice = ?")->execute([$get_invoice['id_invoice']]);
             }
             sendmessage($Balance_id['id'], $textbotlang['users']['Balance']['notEnoughBalance'], null, 'HTML');
             sendmessage($Balance_id['id'], sprintf($textbotlang['users']['Balance']['addedNotice5'], number_format(min($paidAmount, $orderPrice))), $keyboard, 'HTML');
@@ -1166,6 +1402,10 @@ function DirectPayment($order_id, $image = 'images.jpg')
             update("invoice", "Status", $invoiceStatusBefore, "id_invoice", $get_invoice['id_invoice']);
             $dataoutput['msg'] = json_encode($dataoutput['msg'] ?? $dataoutput ?? 'unknown error');
             addBalance($Balance_id['id'], $orderPrice);
+            if (!empty($get_invoice['discount_code'])) {
+                releaseDiscountCode($get_invoice['discount_code'], $Balance_id['id']);
+                $pdo->prepare("UPDATE invoice SET discount_code = NULL WHERE id_invoice = ?")->execute([$get_invoice['id_invoice']]);
+            }
             sendmessage($Balance_id['id'], $textbotlang['users']['sell']['errorConfig'], $keyboard, 'HTML');
             sendmessage($Balance_id['id'], sprintf($textbotlang['users']['Balance']['refundCreateFailed'], number_format($orderPrice)), $keyboard, 'HTML');
             $texterros = sprintf($textbotlang['Admin']['reportgroup']['errorConfigCreate'], $dataoutput['msg'], $Balance_id['id'], $Balance_id['username'], $marzban_list_get['name_panel']);
@@ -1213,16 +1453,8 @@ function DirectPayment($order_id, $image = 'images.jpg')
         }
         $sub_link_verified = (!empty($dataoutput['subscription_url']) && filter_var($dataoutput['subscription_url'], FILTER_VALIDATE_URL)) ? $dataoutput['subscription_url'] : $output_config_link;
         sendMessageService($marzban_list_get, $dataoutput['configs'], $sub_link_verified, $dataoutput['username'], $Shoppinginfo, $textcreatuser, $get_invoice['id_invoice'], $get_invoice['id_user'], $image, wireguard: $dataoutput['wireguard'] ?? []);
-        $partsdic = explode("_", $Balance_id['Processing_value_four']);
-        if ($partsdic[0] == "dis") {
-            $SellDiscountlimit = select("DiscountSell", "*", "codeDiscount", $partsdic[1], "select");
-            $value = intval($SellDiscountlimit['usedDiscount']) + 1;
-            update("DiscountSell", "usedDiscount", $value, "codeDiscount", $partsdic[1]);
-            $stmt = $pdo->prepare("INSERT INTO Giftcodeconsumed (id_user,code) VALUES (:id_user,:code)");
-            $stmt->bindParam(':id_user', $Balance_id['id']);
-            $stmt->bindParam(':code', $partsdic[1]);
-            $stmt->execute();
-            $text_report = sprintf($textbotlang['Admin']['reportgroup']['discountCodeUsed'], $Balance_id['username'], $Balance_id['id'], $partsdic[1]);
+        if (!empty($get_invoice['discount_code'])) {
+            $text_report = sprintf($textbotlang['Admin']['reportgroup']['discountCodeUsed'], $Balance_id['username'], $Balance_id['id'], $get_invoice['discount_code']);
             if (strlen($setting['Channel_Report']) > 0) {
                 telegram('sendmessage', [
                     'chat_id' => $setting['Channel_Report'],
@@ -1241,7 +1473,7 @@ function DirectPayment($order_id, $image = 'images.jpg')
         if ($affiliatescommission['status_commission'] == "oncommission" && ($Balance_id['affiliates'] != null && intval($Balance_id['affiliates']) != 0)) {
             if ($marzbanporsant_one_buy['porsant_one_buy'] == "on_buy_porsant") {
                 if ($countinvoice <= 1) {
-                    $result = ($Payment_report['price'] * $setting['affiliatespercentage']) / 100;
+                    $result = ($orderPrice * $setting['affiliatespercentage']) / 100;
                     $user_Balance = select("user", "*", "id", $Balance_id['affiliates'], "select");
                     if (intval($setting['scorestatus']) == 1 and !in_array($Balance_id['affiliates'], $admin_ids)) {
                         sendmessage($Balance_id['affiliates'], $textbotlang['users']['affiliates']['pointsEarned2Alt'], null, 'html');
@@ -1265,7 +1497,7 @@ function DirectPayment($order_id, $image = 'images.jpg')
                 }
             } else {
 
-                $result = ($Payment_report['price'] * $setting['affiliatespercentage']) / 100;
+                $result = ($orderPrice * $setting['affiliatespercentage']) / 100;
                 $user_Balance = select("user", "*", "id", $Balance_id['affiliates'], "select");
                 if (intval($setting['scorestatus']) == 1 and !in_array($Balance_id['affiliates'], $admin_ids)) {
                     sendmessage($Balance_id['affiliates'], $textbotlang['users']['affiliates']['pointsEarned2Alt'], null, 'html');
@@ -1293,7 +1525,7 @@ function DirectPayment($order_id, $image = 'images.jpg')
             update("user", "number_username", $value, "id", $Balance_id['id']);
             if (in_array(usernameMethodKey($marzban_list_get['MethodUsername']), ['customTextSequential', 'agentCustomTextSequential'], true)) {
                 $value = intval($setting['numbercount']) + 1;
-                update("setting", "numbercount", $value);
+                config_set('setting', "numbercount", $value);
             }
         }
         $balanceformatsell = select("user", "Balance", "id", $get_invoice['id_user'], "select")['Balance'];
@@ -1361,6 +1593,9 @@ function DirectPayment($order_id, $image = 'images.jpg')
             update("service_other", "output", json_encode($extend), "id", $service_order['id']);
             update("service_other", "status", "failed", "id", $service_order['id']);
             addBalance($Balance_id['id'], $orderPrice);
+            if (!empty($serviceParams['discount_code'])) {
+                releaseDiscountCode($serviceParams['discount_code'], $Balance_id['id']);
+            }
             sendmessage($Balance_id['id'], $textbotlang['users']['sell']['errorConfig'], $keyboard, 'HTML');
             sendmessage($Balance_id['id'], sprintf($textbotlang['users']['Balance']['refundRenewFailed'], number_format($orderPrice)), $keyboard, 'HTML');
             $extend['msg'] = json_encode($extend['msg']);
@@ -1379,16 +1614,8 @@ function DirectPayment($order_id, $image = 'images.jpg')
 
         update("service_other", "output", json_encode($extend), "id", $service_order['id']);
         update("service_other", "status", "paid", "id", $service_order['id']);
-        $partsdic = explode("_", $Balance_id['Processing_value_four']);
-        if ($partsdic[0] == "dis") {
-            $SellDiscountlimit = select("DiscountSell", "*", "codeDiscount", $partsdic[1], "select");
-            $value = intval($SellDiscountlimit['usedDiscount']) + 1;
-            update("DiscountSell", "usedDiscount", $value, "codeDiscount", $partsdic[1]);
-            $stmt = $pdo->prepare("INSERT INTO Giftcodeconsumed (id_user,code) VALUES (:id_user,:code)");
-            $stmt->bindParam(':id_user', $Balance_id['id']);
-            $stmt->bindParam(':code', $partsdic[1]);
-            $stmt->execute();
-            $text_report = sprintf($textbotlang['Admin']['reportgroup']['discountCodeUsedFn'], $Balance_id['username'], $Balance_id['id'], $partsdic[1]);
+        if (!empty($serviceParams['discount_code'])) {
+            $text_report = sprintf($textbotlang['Admin']['reportgroup']['discountCodeUsedFn'], $Balance_id['username'], $Balance_id['id'], $serviceParams['discount_code']);
             if (strlen($setting['Channel_Report']) > 0) {
                 telegram('sendmessage', [
                     'chat_id' => $setting['Channel_Report'],
@@ -1408,12 +1635,12 @@ function DirectPayment($order_id, $image = 'images.jpg')
             ]
         ]);
         if ($Balance_id['agent'] == "f") {
-            $valurcashbackextend = select("shopSetting", "*", "Namevalue", "chashbackextend", "select")['value'];
+            $valurcashbackextend = config_get('shop', "chashbackextend");
         } else {
-            $valurcashbackextend = json_decode(select("shopSetting", "*", "Namevalue", "chashbackextend_agent", "select")['value'], true)[$Balance_id['agent']];
+            $valurcashbackextend = json_decode(config_get('shop', "chashbackextend_agent"), true)[$Balance_id['agent']];
         }
         if (intval($valurcashbackextend) != 0) {
-            $result = ($prodcut['price_product'] * $valurcashbackextend) / 100;
+            $result = ($orderPrice * $valurcashbackextend) / 100;
             addBalance($Balance_id['id'], $result);
             sendmessage($Balance_id['id'], sprintf($textbotlang['users']['extend']['giftChargedFn'], $result), null, 'HTML');
         }
@@ -1558,7 +1785,7 @@ function DirectPayment($order_id, $image = 'images.jpg')
         }
     } else {
         addBalance($Payment_report['id_user'], intval($Payment_report['price']));
-        update("Payment_report", "payment_Status", "paid", "id_order", $Payment_report['id_order']);
+        update("payment_report", "payment_Status", "paid", "id_order", $Payment_report['id_order']);
         $Payment_report['price'] = number_format($Payment_report['price'], 0);
         $format_price_cart = $Payment_report['price'];
         if ($Payment_report['Payment_Method'] == "cart to cart" or $Payment_report['Payment_Method'] == "arze digital offline") {
@@ -1569,24 +1796,6 @@ function DirectPayment($order_id, $image = 'images.jpg')
         }
         sendmessage($Payment_report['id_user'], sprintf($textbotlang['users']['Balance']['chargedThanks'], $Payment_report['price'], $Payment_report['id_order']), null, 'HTML');
     }
-}
-function plisio($order_id, $price, $from_id)
-{
-    $apinowpayments = select("PaySetting", "ValuePay", "NamePay", "apinowpayment", "select")['ValuePay'];
-    $api_key = $apinowpayments;
-
-    $url = 'https://api.plisio.net/api/v1/invoices/new';
-    $url .= '?source_currency=USD';
-    $url .= '&source_amount=' . urlencode($price);
-    $url .= '&order_number=' . urlencode($order_id);
-    $url .= '&email=customer@plisio.net';
-    $url .= '&order_name=' . urlencode('TopUp - ' . $from_id);
-    $url .= '&language=fa';
-    $url .= '&api_key=' . urlencode($api_key);
-    $ch = curl_init($url);
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    $response = json_decode(curl_exec($ch), true);
-    return $response['data'];
 }
 function checkConnection($address, $port)
 {
@@ -1818,15 +2027,15 @@ function ensureWebhookSecret()
 {
     global $domainhosts;
 
-    $stored = (string) (select("setting", "*")['webhook_secret'] ?? '');
+    $stored = (string) (config_all('setting')['webhook_secret'] ?? '');
     if ($stored !== '') {
         return ['secret' => $stored, 'created' => false];
     }
 
     $secret = bin2hex(random_bytes(24));
-    update("setting", "webhook_secret", $secret, null, null);
+    config_set('setting', "webhook_secret", $secret);
 
-    $stored = (string) (select("setting", "*", null, null, "select", ['cache' => false])['webhook_secret'] ?? '');
+    $stored = (string) (config_all('setting', true)['webhook_secret'] ?? '');
     if ($stored !== '') {
         $secret = $stored;
     }
@@ -1894,8 +2103,7 @@ function addCronIfNotExists($cronCommand)
     $cronLines = $existingCronJobs === '' ? [] : preg_split('/\r?\n/', $existingCronJobs);
     $cronLines = array_values(array_filter(array_map('trim', $cronLines), static function ($line) {
         return $line !== ''
-            && strpos($line, '#') !== 0
-            && stripos($line, 'no crontab') === false;
+            && stripos($line, 'no crontab for') !== 0;
     }));
 
     $newLineAdded = false;
@@ -1975,8 +2183,8 @@ function activecron()
 }
 function createInvoice($amount)
 {
-    $PaySetting = select("PaySetting", "*", "NamePay", "apiiranpay", "select")['ValuePay'];
-    $walletaddress = select("PaySetting", "*", "NamePay", "walletaddress", "select")['ValuePay'];
+    $PaySetting = config_get('pay', "apiiranpay");
+    $walletaddress = config_get('pay', "walletaddress");
 
     $curl = curl_init();
 
@@ -2000,7 +2208,7 @@ function createInvoice($amount)
 }
 function verifpay($id)
 {
-    $PaySetting = select("PaySetting", "*", "NamePay", "apiiranpay", "select")['ValuePay'];
+    $PaySetting = config_get('pay', "apiiranpay");
     $curl = curl_init();
 
     curl_setopt_array($curl, array(
@@ -2025,7 +2233,7 @@ function verifpay($id)
 function createInvoiceiranpay1($amount, $id_invoice)
 {
     global $domainhosts;
-    $PaySetting = select("PaySetting", "*", "NamePay", "marchent_floypay", "select")['ValuePay'];
+    $PaySetting = config_get('pay', "marchent_floypay");
     $curl = curl_init();
     $amount = intval($amount);
     $data = [
@@ -2273,7 +2481,7 @@ function bottext_apply_overrides(array &$base, $lang)
     if (is_file($overrideFile) && is_array($overrideTexts = include $overrideFile))
         $base = array_replace_recursive($base, $overrideTexts);
     customEmojiLabels([]);
-    $row = select("setting", "*", null, null, "select");
+    $row = config_all('setting');
     $raw = is_array($row) ? ($row['text_edit'] ?? null) : null;
     if (!is_string($raw) || $raw === '')
         return;
@@ -2303,7 +2511,7 @@ function bottext_apply_overrides(array &$base, $lang)
 }
 function extendMethodKeys()
 {
-    return ['resetVolumeTime', 'addTimeVolumeNextMonth', 'resetTimeAddVolume', 'resetVolumeAddTime', 'addTimeConvertVolume'];
+    return ['resetVolumeTime', 'addTimeVolumeNextMonth', 'resetTimeAddVolume', 'resetVolumeAddTime', 'addTimeConvertVolume', 'smartRenew'];
 }
 function extendMethodLabels()
 {
@@ -2325,6 +2533,25 @@ function extendMethodLabels()
                 $labels[trim($label)] = $key;
         }
     }
+    $legacyLabels = [
+        'اضافه شدن زمان و تبدیل حجم کل به حجم باقی مانده' => 'addTimeConvertVolume',
+        'اضافه شدن زمان و حجم به ماه بعد' => 'addTimeVolumeNextMonth',
+        'ریست زمان و اضافه کردن حجم قبلی' => 'resetTimeAddVolume',
+        'ریست شدن حجم و اضافه شدن زمان' => 'resetVolumeAddTime',
+        'Adding time and converting total volume to remaining volume' => 'addTimeConvertVolume',
+        'Adding time and volume to the next month' => 'addTimeVolumeNextMonth',
+        'Reset time and add previous volume' => 'resetTimeAddVolume',
+        'Reset volume and add time' => 'resetVolumeAddTime',
+        'Добавление времени и преобразование общего объёма в остаточный' => 'addTimeConvertVolume',
+        'Добавление времени и объёма на следующий месяц' => 'addTimeVolumeNextMonth',
+        'Сброс времени и добавление предыдущего объёма' => 'resetTimeAddVolume',
+        'Сброс объёма и добавление времени' => 'resetVolumeAddTime',
+        '添加时间并将总流量转换为剩余流量' => 'addTimeConvertVolume',
+        '将时间和流量添加到下个月' => 'addTimeVolumeNextMonth',
+        '重置时间并添加之前的流量' => 'resetTimeAddVolume',
+        '重置流量并添加时间' => 'resetVolumeAddTime',
+    ];
+    $labels += $legacyLabels;
     return $labels;
 }
 function extendMethodKey($value, $default = 'resetVolumeTime')
@@ -2385,16 +2612,6 @@ function usernameMethodKey($value, $default = 'numericIdRandom')
         return $value;
     $labels = usernameMethodLabels();
     return $labels[$value] ?? $default;
-}
-function generateAuthStr($length = 10)
-{
-    $characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-    $max = strlen($characters) - 1;
-    $result = '';
-    for ($i = 0; $i < $length; $i++) {
-        $result .= $characters[random_int(0, $max)];
-    }
-    return $result;
 }
 function createqrcode($contents)
 {
@@ -2459,8 +2676,8 @@ function check_active_btn($keyboard, $text_var)
 {
     $trace_keyboard = json_decode($keyboard, true)['keyboard'];
     $status = false;
-    foreach ($trace_keyboard as $key => $callback_set) {
-        foreach ($callback_set as $keyboard_key => $keyboard) {
+    foreach ($trace_keyboard as $callback_set) {
+        foreach ($callback_set as $keyboard) {
             if ($keyboard['text'] == $text_var) {
                 $status = true;
                 break;
@@ -2680,7 +2897,7 @@ function isValidInvitationCode($setting, $fromId, $verfy_status)
 function createPayZarinpal($price, $order_id)
 {
     global $domainhosts;
-    $marchent_zarinpal = select("PaySetting", "ValuePay", "NamePay", "merchant_zarinpal", "select")['ValuePay'];
+    $marchent_zarinpal = config_get('pay', "merchant_zarinpal");
     $curl = curl_init();
     curl_setopt_array($curl, array(
         CURLOPT_URL => 'https://payment.zarinpal.com/pg/v4/payment/request.json',
@@ -2756,7 +2973,7 @@ function createPayVariza($price, $order_id)
 function createPayaqayepardakht($price, $order_id)
 {
     global $domainhosts;
-    $merchant_aqayepardakht = select("PaySetting", "ValuePay", "NamePay", "merchant_id_aqayepardakht", "select")['ValuePay'];
+    $merchant_aqayepardakht = config_get('pay', "merchant_id_aqayepardakht");
     $curl = curl_init();
     curl_setopt_array($curl, array(
         CURLOPT_URL => 'https://panel.aqayepardakht.ir/api/v2/create',
@@ -2912,4 +3129,41 @@ function mirzaEnsureInstallerRemoved()
     if (!mirzaRemoveInstallerPath($installerDirectory)) {
         mirzaStopForInstaller('Mirza install folder still exists and could not be removed automatically; delete it manually to enable the bot.');
     }
+}
+
+function extend_product_keyboard(array $invoice, array $user, ?string $category, ?string $month, string $backCallback): string
+{
+    global $pdo, $textbotlang;
+    $sql = "SELECT * FROM product WHERE (Location = :loc OR Location = '/all') AND agent = :agent AND one_buy_status = '0'";
+    $params = [':loc' => $invoice['Service_location'], ':agent' => $user['agent']];
+    if ($category !== null) {
+        $sql .= " AND category = :category";
+        $params[':category'] = $category;
+    }
+    if ($month !== null && $month !== '') {
+        $sql .= " AND Service_time = :monthe";
+        $params[':monthe'] = $month;
+    }
+    $sql .= " ORDER BY display_order, id";
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    $showPrice = config_get('shop', "statusshowprice");
+    $kb = ['inline_keyboard' => []];
+    while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+        $hidden = json_decode((string) $row['hide_panel'], true);
+        if (is_array($hidden) && in_array($invoice['Service_location'], $hidden))
+            continue;
+        $price = $row['price_product'];
+        if (intval($user['pricediscount']) != 0)
+            $price = $price - ($price * $user['pricediscount']) / 100;
+        $label = $row['name_product'];
+        if ($showPrice != "offshowprice")
+            $label .= " - " . number_format($price) . $textbotlang['common']['labels']['tomanUnit'];
+        $kb['inline_keyboard'][] = [['text' => $label, 'callback_data' => "serviceextendselect_" . $row['code_product']]];
+    }
+    if ($invoice['name_product'] == $textbotlang['users']['customSellVolume']['btnVolume'] || $invoice['name_product'] == $textbotlang['users']['customSellVolume']['btnService']) {
+        $kb['inline_keyboard'][] = [['text' => $textbotlang['keyboard']['selectCurrentService'], 'callback_data' => "serviceextendselect_pre"]];
+    }
+    $kb['inline_keyboard'][] = [['text' => $textbotlang['keyboard']['backToPreviousMenu'], 'callback_data' => $backCallback]];
+    return json_encode($kb);
 }

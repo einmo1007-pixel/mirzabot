@@ -78,7 +78,7 @@ if ($text == "📞 تنظیم نام کاربری پشتیبانی") {
             ]
         ]
     ]);
-    $stmt = $pdo->prepare("SELECT * FROM Payment_report WHERE id_order = ? AND bottype = ?");
+    $stmt = $pdo->prepare("SELECT * FROM payment_report WHERE id_order = ? AND bottype = ?");
     $stmt->execute([$order_id, $ApiToken]);
     $Payment_report = $stmt->fetch(PDO::FETCH_ASSOC);
     if ($Payment_report == false) {
@@ -126,13 +126,13 @@ if ($text == "📞 تنظیم نام کاربری پشتیبانی") {
             'parse_mode' => "HTML"
         ]);
     }
-    update("Payment_report", "payment_Status", "paid", "id_order", $Payment_report['id_order']);
+    update("payment_report", "payment_Status", "paid", "id_order", $Payment_report['id_order']);
     update("user", "Processing_value_one", "none", "id", $Balance_id['id']);
     update("user", "Processing_value_tow", "none", "id", $Balance_id['id']);
     update("user", "Processing_value_four", "none", "id", $Balance_id['id']);
 } elseif (preg_match('/reject_pay_(\w+)/', $datain, $datagetr)) {
     $id_order = $datagetr[1];
-    $stmt = $pdo->prepare("SELECT * FROM Payment_report WHERE id_order = ? AND bottype = ?");
+    $stmt = $pdo->prepare("SELECT * FROM payment_report WHERE id_order = ? AND bottype = ?");
     $stmt->execute([$id_order, $ApiToken]);
     $Payment_report = $stmt->fetch(PDO::FETCH_ASSOC);
     if ($Payment_report == false) {
@@ -155,14 +155,14 @@ if ($text == "📞 تنظیم نام کاربری پشتیبانی") {
         ));
         return;
     }
-    update("Payment_report", "payment_Status", "reject", "id_order", $id_order);
+    update("payment_report", "payment_Status", "reject", "id_order", $id_order);
 
     sendmessage($from_id, $textbotlang['Admin']['Payment']['reasonRejecting'], $backadmin, 'HTML');
     step('reject-dec', $from_id);
     Editmessagetext($from_id, $message_id, $text_inline, null);
 } elseif ($user['step'] == "reject-dec") {
-    $Payment_report = select("Payment_report", "*", "id_order", $user['Processing_value_one'], "select");
-    update("Payment_report", "dec_not_confirmed", $text, "id_order", $user['Processing_value_one']);
+    $Payment_report = select("payment_report", "*", "id_order", $user['Processing_value_one'], "select");
+    update("payment_report", "dec_not_confirmed", $text, "id_order", $user['Processing_value_one']);
     $text_reject = "❌ کاربر گرامی پرداخت شما به دلیل زیر رد گردید.
 ✍️ $text
 🛒 کد پیگیری پرداخت: {$user['Processing_value_one']}
@@ -239,13 +239,12 @@ if ($text == "📞 تنظیم نام کاربری پشتیبانی") {
         sendmessage($from_id, $textbotlang['Admin']['notUser'], null, 'HTML');
         return;
     }
-    $date = date("Y-m-d");
     $__q28 = $pdo->prepare("SELECT COUNT(*) FROM invoice WHERE (status = 'active' OR status = 'end_of_time'  OR status = 'end_of_volume' OR status = 'sendedwarn' OR Status = 'send_on_hold') AND id_user = ? AND bottype = ?");
     $__q28->bindValue(1, $id_user, PDO::PARAM_STR);
     $__q28->bindValue(2, $ApiToken, PDO::PARAM_STR);
     $__q28->execute();
     $dayListSell = $__q28->fetch(PDO::FETCH_ASSOC);
-    $__q29 = $pdo->prepare("SELECT SUM(price) FROM Payment_report WHERE payment_Status = 'paid' AND id_user = ? AND Payment_Method != 'low balance by admin' AND bottype = ?");
+    $__q29 = $pdo->prepare("SELECT SUM(price) FROM payment_report WHERE payment_Status = 'paid' AND id_user = ? AND Payment_Method != 'low balance by admin' AND bottype = ?");
     $__q29->bindValue(1, $id_user, PDO::PARAM_STR);
     $__q29->bindValue(2, $ApiToken, PDO::PARAM_STR);
     $__q29->execute();
@@ -269,10 +268,6 @@ if ($text == "📞 تنظیم نام کاربری پشتیبانی") {
         $sumvolume = $__q32->fetch(PDO::FETCH_ASSOC);
     }
     $user = select("user", "*", "id", $id_user, "select");
-    $roll_Status = [
-        '1' => $textbotlang['Admin']['manageUser']['acceptedPhone'],
-        '0' => $textbotlang['Admin']['manageUser']['failedPhone'],
-    ][$user['roll_Status']];
     if ($subbuyuser['SUM(price_product)'] == null)
         $subbuyuser['SUM(price_product)'] = 0;
     $user['Balance'] = number_format($user['Balance']);
@@ -288,7 +283,6 @@ if ($text == "📞 تنظیم نام کاربری پشتیبانی") {
     } else {
         $lastmessage = jdate('Y/m/d H:i:s', $user['last_message_time']);
     }
-    $datefirst = time() - 86400;
     $desired_date_time_start = time() - 3600;
     $month_date_time_start = time() - 2592000;
     $sql = "SELECT * FROM invoice WHERE time_sell > :requestedDate AND (status = 'active' OR status = 'end_of_time'  OR status = 'end_of_volume' OR status = 'sendedwarn' OR Status = 'send_on_hold') AND name_product != 'سرویس تست' AND id_user = :id_user AND bottype = '$ApiToken'";
@@ -372,7 +366,7 @@ if ($text == "📞 تنظیم نام کاربری پشتیبانی") {
     }
     $dateacc = date('Y/m/d H:i:s');
     $randomString = bin2hex(random_bytes(5));
-    $stmt = $pdo->prepare("INSERT INTO Payment_report (id_user,id_order,time,price,payment_Status,Payment_Method,id_invoice,bottype) VALUES (?,?,?,?,?,?,?,?)");
+    $stmt = $pdo->prepare("INSERT INTO payment_report (id_user,id_order,time,price,payment_Status,Payment_Method,id_invoice,bottype) VALUES (?,?,?,?,?,?,?,?)");
     $payment_Status = "paid";
     $Payment_Method = "add balance by admin";
     $invoice = null;
@@ -402,7 +396,7 @@ if ($text == "📞 تنظیم نام کاربری پشتیبانی") {
     }
     $dateacc = date('Y/m/d H:i:s');
     $randomString = bin2hex(random_bytes(5));
-    $stmt = $pdo->prepare("INSERT INTO Payment_report (id_user,id_order,time,price,payment_Status,Payment_Method,id_invoice,bottype) VALUES (?,?,?,?,?,?,?,?)");
+    $stmt = $pdo->prepare("INSERT INTO payment_report (id_user,id_order,time,price,payment_Status,Payment_Method,id_invoice,bottype) VALUES (?,?,?,?,?,?,?,?)");
     $payment_Status = "paid";
     $Payment_Method = "low balance by admin";
     $invoice = null;
@@ -416,8 +410,6 @@ if ($text == "📞 تنظیم نام کاربری پشتیبانی") {
     $textkam = "❌ کاربر عزیز مبلغ $lowbalanceuser تومان از  موجودی کیف پول تان کسر گردید.";
     sendmessage($user['Processing_value'], $textkam, null, 'HTML');
     step('home', $from_id);
-    $statistics = select("user", "*", "bottype", $ApiToken, "count");
-    $Balance_user_afters = number_format(select("user", "*", "id", $user['Processing_value'], "select")['Balance']);
 } elseif ($text == "📊 آمار ربات") {
     $statistics = select("user", "*", "bottype", $ApiToken, "count");
     $stmt2 = $pdo->prepare("SELECT COUNT( DISTINCT id_user) as count FROM `invoice` WHERE name_product = 'سرویس تست' AND  bottype = :mp1");
@@ -448,7 +440,7 @@ if ($text == "📞 تنظیم نام کاربری پشتیبانی") {
     if (!is_file('product.json')) {
         file_put_contents('product.json', "{}");
     }
-    $product = [];
+    $rows = [];
     $getdataproduct = $pdo->prepare("SELECT * FROM product WHERE agent = ? ORDER BY display_order, id");
     $getdataproduct->bindValue(1, $userbot['agent'], PDO::PARAM_STR);
     $getdataproduct->execute();
@@ -456,25 +448,16 @@ if ($text == "📞 تنظیم نام کاربری پشتیبانی") {
         $panel = select("marzban_panel", "*", "name_panel", $row['Location'], "select");
         if (in_array($panel['name_panel'], $hide_panel))
             continue;
-        $product[] = [$row['name_product']];
-    }
-    $list_product = [
-        'keyboard' => [],
-        'resize_keyboard' => true,
-    ];
-    $list_product['keyboard'][] = [
-        ['text' => "بازگشت به منوی ادمین"],
-    ];
-    foreach ($product as $button) {
-        $list_product['keyboard'][] = [
-            ['text' => $button[0]]
+        $rows[] = [
+            ['text' => $row['name_product'] . " - " . $row['Location'], 'callback_data' => "selectproductprice_" . $row['code_product']]
         ];
     }
-    $json_list_product_list_admin = json_encode($list_product);
+    $json_list_product_list_admin = json_encode(['inline_keyboard' => $rows]);
     sendmessage($from_id, "از لیست زیر محصولی که می خواهید قیمت تنظیم نمایید را انتخاب کنید", $json_list_product_list_admin, 'HTML');
-    step("selectproductprice", $from_id);
-} elseif ($user['step'] == "selectproductprice") {
-    $product = select("product", "*", "name_product", $text, "select");
+} elseif (preg_match('/^selectproductprice_(\w+)$/', $datain, $dataget)) {
+    $stmt = $pdo->prepare("SELECT * FROM product WHERE code_product = ? AND agent = ? LIMIT 1");
+    $stmt->execute([$dataget[1], $userbot['agent']]);
+    $product = $stmt->fetch(PDO::FETCH_ASSOC);
     if ($product == false) {
         sendmessage($from_id, "❌ محصول انتخابی وجود ندارد.", null, 'HTML');
         return;

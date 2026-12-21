@@ -1,6 +1,6 @@
 <?php
 require_once 'config.php';
-$setting = select("setting", "*", null, null, "select");
+$setting = config_all('setting');
 $textbotlang = languagechange();
 //-----------------------------[  text panel  ]-------------------------------
 $adminrulecheck = select("admin", "*", "id_admin", $from_id, "select");
@@ -235,14 +235,6 @@ $aqayepardakht = json_encode([
         [['text' => $textbotlang['keyboard']['backToGateways'], 'callback_data' => "paygwlist"]],
     ]
 ]);
-$NowPaymentsManage = json_encode([
-    'inline_keyboard' => [
-        [['text' => $textbotlang['keyboard']['apiPlisio'], 'callback_data' => "paygwopt-apiPlisio"], ['text' => $textbotlang['keyboard']['cashbackPlisio'], 'callback_data' => "paygwopt-cashbackPlisio"]],
-        [['text' => $textbotlang['keyboard']['minAmountPlisio'], 'callback_data' => "paygwopt-minAmountPlisio"], ['text' => $textbotlang['keyboard']['maxAmountPlisio'], 'callback_data' => "paygwopt-maxAmountPlisio"]],
-        [['text' => $textbotlang['keyboard']['setEducationPlisio'], 'callback_data' => "paygwopt-setEducationPlisio"]],
-        [['text' => $textbotlang['keyboard']['backToGateways'], 'callback_data' => "paygwlist"]],
-    ]
-]);
 $setting_panel = json_encode([
     'keyboard' => [
         [['text' => $textbotlang['keyboard']['featureStatus']], ['text' => $textbotlang['keyboard']['adminSection']]],
@@ -251,20 +243,19 @@ $setting_panel = json_encode([
         [['text' => $textbotlang['keyboard']['setTestAccountLimitAll']]],
         [['text' => $textbotlang['keyboard']['activateWebPanel']], ['text' => $textbotlang['keyboard']['optimizeBot']]],
         [['text' => $textbotlang['keyboard']['setBotCommands']], ['text' => $textbotlang['keyboard']['apiToken']]],
-        [['text' => $textbotlang['keyboard']['reWebhookAgentBots']]],
+        [['text' => $textbotlang['keyboard']['reWebhookAgentBots']], ['text' => $textbotlang['keyboard']['sessionTimeoutBtn']]],
         [['text' => $textbotlang['Admin']['backAdminBtn']], ['text' => $textbotlang['Admin']['backMenuBtn']]]
     ],
     'resize_keyboard' => true
 ]);
 $PaySettingcard = getPaySettingValue("Cartstatus");
-$PaySettingnow = getPaySettingValue("nowpaymentstatus");
 $PaySettingaqayepardakht = getPaySettingValue("statusaqayepardakht");
 $PaySettingpv = getPaySettingValue("Cartstatuspv");
 $usernamecart = getPaySettingValue("CartDirect");
 $Swapino = getPaySettingValue("statusSwapWallet");
 $trnadoo = getPaySettingValue("statustarnado");
 $paymentverify = getPaySettingValue("checkpaycartfirst");
-$stmt = $pdo->prepare("SELECT COUNT(*) FROM Payment_report WHERE id_user = :user_id AND payment_Status = 'paid'");
+$stmt = $pdo->prepare("SELECT COUNT(*) FROM payment_report WHERE id_user = :user_id AND payment_Status = 'paid'");
 $stmt->bindValue(':user_id', $from_id);
 $stmt->execute();
 $paymentexits = (int) $stmt->fetchColumn();
@@ -272,7 +263,6 @@ $zarinpal = getPaySettingValue("zarinpalstatus");
 $affilnecurrency = getPaySettingValue("digistatus");
 $arzireyali3 = getPaySettingValue("statusiranpay3");
 $abangateway4 = getPaySettingValue("statusiranpay4", "offiranpay4");
-$paymentstatussnotverify = getPaySettingValue("paymentstatussnotverify");
 $paymentsstartelegram = getPaySettingValue("statusstar");
 $payment_status_nowpayment = getPaySettingValue("statusnowpayment");
 $step_payment = [
@@ -291,11 +281,6 @@ if ($PaySettingcard == "oncard" && intval($users['cardpayment']) == 1) {
 }
 if (($paymentexits == 0 && $paymentverify == "onpayverify"))
     unset($step_payment['inline_keyboard']);
-if ($PaySettingnow == "onnowpayment") {
-    $step_payment['inline_keyboard'][] = [
-        ['text' => $textbotlang['textbot']['nowPayment'], 'callback_data' => "plisio"]
-    ];
-}
 if ($payment_status_nowpayment == "1") {
     $step_payment['inline_keyboard'][] = [
         ['text' => $textbotlang['textbot']['cryptoPayment'], 'callback_data' => "nowpayment"]
@@ -354,11 +339,6 @@ if (
 ) {
     $step_payment['inline_keyboard'][] = [
         ['text' => $textbotlang['textbot']['variza'], 'callback_data' => "variza"]
-    ];
-}
-if ($paymentstatussnotverify == "onverifypay") {
-    $step_payment['inline_keyboard'][] = [
-        ['text' => $textbotlang['textbot']['paymentNotVerify'], 'callback_data' => "paymentnotverify"]
     ];
 }
 if (intval($paymentsstartelegram) == 1) {
@@ -476,7 +456,7 @@ function featureIsOn($feature, $setting)
 function featureCategoryKeyboard($categoryKey)
 {
     global $featureCategories, $textbotlang;
-    $setting = select("setting", "*");
+    $setting = config_all('setting');
     $rows = [];
     $settingsButtons = [];
     foreach ($featureCategories[$categoryKey]['features'] as $featureKey => $feature) {
@@ -507,7 +487,7 @@ function featureCategoryKeyboard($categoryKey)
 function wheelSettingsMenu()
 {
     global $wheelFeatures, $textbotlang;
-    $setting = select("setting", "*");
+    $setting = config_all('setting');
     $rows = [];
     foreach ($wheelFeatures as $featureKey => $feature) {
         $isOn = featureIsOn($feature, $setting);
@@ -528,7 +508,7 @@ function wheelSettingsMenu()
 function lotterySettingsMenu()
 {
     global $lotteryFeatures, $textbotlang;
-    $setting = select("setting", "*");
+    $setting = config_all('setting');
     $rows = [];
     foreach ($lotteryFeatures as $featureKey => $feature) {
         $rows[] = [
@@ -550,7 +530,7 @@ function lotterySettingsMenu()
 function affiliateSettingsMenu()
 {
     global $textbotlang;
-    $setting = select("setting", "*");
+    $setting = config_all('setting');
     $affiliateSetting = select("affiliates", "*", null, null, "select");
     $commissionText = $textbotlang['Admin']['Status'][$affiliateSetting['status_commission'] == "oncommission" ? 'statuson' : 'statusoff'];
     $firstBuyText = $affiliateSetting['porsant_one_buy'] == "on_buy_porsant" ? $textbotlang['keyboard']['firstPurchaseBtn'] : $textbotlang['keyboard']['allPurchases'];
@@ -575,7 +555,7 @@ function cronStatusMenu()
     require_once __DIR__ . '/cronbot/jobs.php';
     $labels = $textbotlang['Admin']['cronHealth'];
     $cronStatus = json_decode((string) @file_get_contents(__DIR__ . '/storage/cron_status.json'), true) ?: [];
-    $setting = select("setting", "*");
+    $setting = config_all('setting');
     $timeAgo = fn($time) => time() - $time < 60 ? $labels['justNow'] : sprintf($labels['minutesAgo'], intdiv(time() - $time, 60));
     $dispatcherRunning = isset($cronStatus['dispatcher']) && time() - $cronStatus['dispatcher'] <= 180;
     $lines = [];
@@ -614,7 +594,7 @@ function cronStatusMenu()
 function giftCodesMenu()
 {
     global $pdo, $textbotlang;
-    $giftCodes = $pdo->query("SELECT code, price FROM Discount")->fetchAll(PDO::FETCH_ASSOC);
+    $giftCodes = $pdo->query("SELECT code, price FROM discount")->fetchAll(PDO::FETCH_ASSOC);
     $rows = [[['text' => $textbotlang['keyboard']['createGiftCode'], 'callback_data' => "giftcode_create"]]];
     foreach ($giftCodes as $giftCode) {
         $rows[] = [
@@ -669,7 +649,7 @@ function discountProductsKeyboard($location)
 function discountCodesMenu()
 {
     global $pdo, $textbotlang;
-    $discountCodes = $pdo->query("SELECT codeDiscount, price FROM DiscountSell")->fetchAll(PDO::FETCH_ASSOC);
+    $discountCodes = $pdo->query("SELECT codeDiscount, price FROM discountsell")->fetchAll(PDO::FETCH_ASSOC);
     $rows = [[['text' => $textbotlang['keyboard']['createDiscountCode'], 'callback_data' => "discountcode_create"]]];
     foreach ($discountCodes as $discountCode) {
         $rows[] = [
@@ -1164,6 +1144,7 @@ $Methodextend = json_encode([
         [['text' => $textbotlang['keyboard']['resetTimeAddVolume']]],
         [['text' => $textbotlang['keyboard']['resetVolumeAddTime']]],
         [['text' => $textbotlang['keyboard']['addTimeConvertVolume']]],
+        [['text' => $textbotlang['keyboard']['smartRenew']]],
         [['text' => $textbotlang['Admin']['backAdminBtn']], ['text' => $textbotlang['Admin']['backMenuBtn']]]
     ],
     'resize_keyboard' => true
@@ -1343,7 +1324,7 @@ function KeyboardProduct($location, $query, $pricediscount, $datakeyboard, $stat
 {
     global $pdo, $textbotlang, $from_id;
     $product = ['inline_keyboard' => []];
-    $statusshowprice = select("shopSetting", "*", "Namevalue", "statusshowprice", "select")['value'];
+    $statusshowprice = config_get('shop', "statusshowprice");
     $stmt = $pdo->prepare($query);
     $stmt->execute($queryParams);
     if ($valuetow != null) {
@@ -1391,7 +1372,7 @@ function KeyboardProduct($location, $query, $pricediscount, $datakeyboard, $stat
     ];
     return json_encode($product);
 }
-function KeyboardCategory($location, $agent, $backuser = "backuser")
+function KeyboardCategory($location, $agent, $backuser = "backuser", $callbackPrefix = "categorynames_")
 {
     global $pdo, $textbotlang;
     $stmts = $pdo->prepare("SELECT category, COUNT(*) AS c FROM product WHERE (Location = :location OR Location = '/all') AND agent = :agent GROUP BY category");
@@ -1409,7 +1390,7 @@ function KeyboardCategory($location, $agent, $backuser = "backuser")
     while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
         if (empty($categoryCounts[mb_strtolower(trim((string) $row['remark']), 'UTF-8')]))
             continue;
-        $list_category['inline_keyboard'][] = [['text' => $row['remark'], 'callback_data' => "categorynames_" . $row['id']]];
+        $list_category['inline_keyboard'][] = [['text' => $row['remark'], 'callback_data' => $callbackPrefix . $row['id']]];
     }
     $list_category['inline_keyboard'][] = [
         ['text' => $textbotlang['keyboard']['backToPreviousMenu'], "callback_data" => $backuser],
@@ -1556,7 +1537,6 @@ $tonoffline_inline_keyboard = json_encode([
 ]);
 $paymentGateways = [
     'card' => ['label' => $textbotlang['keyboard']['cartToCartGateway'], 'setting' => 'Cartstatus', 'on' => 'oncard', 'off' => 'offcard', 'keyboard' => $CartManage],
-    'plisio' => ['label' => 'Plisio', 'setting' => 'nowpaymentstatus', 'on' => 'onnowpayment', 'off' => 'offnowpayment', 'keyboard' => $NowPaymentsManage],
     'nowpayment' => ['label' => 'NOWPayments', 'setting' => 'statusnowpayment', 'on' => '1', 'off' => '0', 'keyboard' => $nowpayment_setting_keyboard],
     'iranpay1' => ['label' => $textbotlang['keyboard']['iranPay1Label'], 'setting' => 'statusSwapWallet', 'on' => 'onSwapinoBot', 'off' => 'offSwapinoBot', 'keyboard' => $Swapinokey],
     'iranpay2' => ['label' => $textbotlang['keyboard']['iranPay2Label'], 'setting' => 'statustarnado', 'on' => 'onternado', 'off' => 'offternado', 'keyboard' => $trnado],
@@ -1585,10 +1565,70 @@ function paymentGatewaysKeyboard()
     $rows[] = [['text' => $textbotlang['keyboard']['walletAddress'], 'callback_data' => "walletaddress"]];
     return json_encode(['inline_keyboard' => $rows]);
 }
+function userListKeyboard($type, $page)
+{
+    global $pdo, $textbotlang;
+    $where = [
+        'all' => "1",
+        'balance' => "Balance != 0",
+        'negative' => "Balance < 0",
+        'refral' => "affiliatescount != '0'",
+        'card' => "cardpayment = '1'",
+        'agents' => "agent != 'f'",
+        'n' => "agent = 'n'",
+        'n2' => "agent = 'n2'"
+    ][$type];
+    $perPage = 10;
+    $lastPage = max(1, (int) ceil($pdo->query("SELECT COUNT(*) FROM user WHERE $where")->fetchColumn() / $perPage));
+    $page = max(1, min($page, $lastPage));
+    $offset = ($page - 1) * $perPage;
+    $rows = [
+        [
+            ['text' => $textbotlang['keyboard']['operation'], 'callback_data' => "action"],
+            ['text' => $textbotlang['keyboard']['username'], 'callback_data' => "username"],
+            ['text' => $textbotlang['keyboard']['userId'], 'callback_data' => "iduser"]
+        ]
+    ];
+    foreach ($pdo->query("SELECT id, username FROM user WHERE $where ORDER BY id LIMIT $offset, $perPage") as $row) {
+        $rows[] = [
+            [
+                'text' => $textbotlang['Admin']['manageUser']['manageUserBtn'],
+                'callback_data' => "manageuser_" . $row['id']
+            ],
+            [
+                'text' => $row['username'],
+                'callback_data' => "username"
+            ],
+            [
+                'text' => $row['id'],
+                'callback_data' => $row['id']
+            ]
+        ];
+    }
+    $rows[] = [
+        [
+            'text' => $textbotlang['users']['page']['next'],
+            'callback_data' => "userlist_{$type}_" . ($page < $lastPage ? $page + 1 : 1)
+        ],
+        [
+            'text' => $textbotlang['users']['page']['previous'],
+            'callback_data' => "userlist_{$type}_" . max(1, $page - 1)
+        ]
+    ];
+    $rows[] = [
+        [
+            'text' => $textbotlang['keyboard']['backToPrev'],
+            'callback_data' => 'backlistuser'
+        ]
+    ];
+    return json_encode(['inline_keyboard' => $rows]);
+}
 $Exception_auto_cart_keyboard = json_encode([
     'keyboard' => [
         [['text' => $textbotlang['keyboard']['excludeUser']], ['text' => $textbotlang['keyboard']['removeUserFromList']]],
         [['text' => $textbotlang['keyboard']['showUserList']]],
+        [['text' => $textbotlang['keyboard']['addWhiteUser']], ['text' => $textbotlang['keyboard']['removeWhiteUser']]],
+        [['text' => $textbotlang['keyboard']['showWhiteList']], ['text' => $textbotlang['keyboard']['autoConfirmModeBtn']]],
         [['text' => $textbotlang['keyboard']['backToCardSettings']]]
     ],
     'resize_keyboard' => true
