@@ -1243,7 +1243,7 @@ elseif ($datain == "systemsms") {
     savedata("save", "price_product", $text);
     $userdata = json_decode($user['Processing_value'], true);
     $panel = select("marzban_panel", "*", "name_panel", $userdata['Location'], "select");
-    if ($panel['type'] == "marzban" || $panel['type'] == "marzneshin") {
+    if (in_array($panel['type'], ["marzban", "marzneshin", "rebecca"], true)) {
         sendmessage($from_id, $textbotlang['Admin']['Product']['getTimeReset'], $keyboardtimereset, 'HTML');
         step('getnote', $from_id);
         return;
@@ -6654,7 +6654,7 @@ if ($datain == "settimecornday" && $adminrulecheck['rule'] == "administrator") {
             ['text' => $textbotlang['keyboard']['sendSubLink'], 'callback_data' => "none"],
         ];
     }
-    if (in_array($panel['type'], ['marzban', "x-ui_single", "marzneshin", "wg_mate"])) {
+    if (in_array($panel['type'], ['marzban', "x-ui_single", "marzneshin", "wg_mate", "rebecca"])) {
         $Bot_Status['inline_keyboard'][] = [
             ['text' => $statusconnecton, 'callback_data' => "editpanel-connecton-{$panel['conecton']}-{$panel['code_panel']}"],
             ['text' => $textbotlang['keyboard']['firstConnection'], 'callback_data' => "none"],
@@ -6892,7 +6892,7 @@ if ($datain == "settimecornday" && $adminrulecheck['rule'] == "administrator") {
             ['text' => $textbotlang['keyboard']['sendSubLink'], 'callback_data' => "none"],
         ];
     }
-    if (in_array($panel['type'], ['marzban', "x-ui_single", "marzneshin", "wg_mate"])) {
+    if (in_array($panel['type'], ['marzban', "x-ui_single", "marzneshin", "wg_mate", "rebecca"])) {
         $Bot_Status['inline_keyboard'][] = [
             ['text' => $statusconnecton, 'callback_data' => "editpanel-connecton-{$panel['conecton']}-{$panel['code_panel']}"],
             ['text' => $textbotlang['keyboard']['firstConnection'], 'callback_data' => "none"],

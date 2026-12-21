@@ -38,17 +38,38 @@ function mirza_cron_stagger_seconds(string $seed = ''): int
     return (int) (sprintf('%u', crc32($seed)) % 20);
 }
 
+function mirza_cron_path_allowed(string $path): bool
+{
+    $openBasedir = (string) ini_get('open_basedir');
+    if ($openBasedir === '') {
+        return true;
+    }
+
+    foreach (explode(PATH_SEPARATOR, $openBasedir) as $root) {
+        if ($root === '') {
+            continue;
+        }
+        $trimmed = rtrim($root, DIRECTORY_SEPARATOR);
+        if ($path === $trimmed || strpos($path, $trimmed . DIRECTORY_SEPARATOR) === 0) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 function mirza_cron_php_binary(): string
 {
-    $php = PHP_BINDIR . '/php';
-    if (is_executable($php)) {
-        return $php;
+    $candidates = [PHP_BINDIR . '/php'];
+    if (defined('PHP_BINARY') && PHP_BINARY !== '') {
+        $candidates[] = PHP_BINARY;
     }
-    if (defined('PHP_BINARY') && PHP_BINARY !== '' && is_executable(PHP_BINARY)) {
-        return PHP_BINARY;
-    }
-    if (is_executable('/usr/bin/php')) {
-        return '/usr/bin/php';
+    $candidates[] = '/usr/bin/php';
+
+    foreach ($candidates as $candidate) {
+        if (mirza_cron_path_allowed($candidate) && is_executable($candidate)) {
+            return $candidate;
+        }
     }
 
     return 'php';
