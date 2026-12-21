@@ -181,7 +181,7 @@ $discount_text = "🎉 <b>تبریک! هدیه‌ی ۳۰٪ تخفیف ویژه،
     $discount_keyboard = json_encode([
         'inline_keyboard' => [
             [              
-            ['text' => '📲  کپی کد تخفیف', 'copy_text' => ['text' => '05d795fa']],
+            ['text' => 'کپی کد تخفیف', 'copy_text' => ['text' => '05d795fa']],
 
             ],
             [
