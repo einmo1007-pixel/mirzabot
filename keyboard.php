@@ -1710,8 +1710,7 @@ function keyboard_list_text($lang)
 
     $raw = is_array($setting) ? ($setting['text_edit'] ?? null) : null;
     if ($raw === null) {
-        $row = select("setting", "text_edit", null, null, "select");
-        $raw = is_array($row) ? ($row['text_edit'] ?? null) : null;
+        $raw = config_get('setting', 'text_edit');
     }
     $map = (is_string($raw) && $raw !== '') ? json_decode($raw, true) : [];
     $langOverrides = is_array($map) ? ($map[$lang] ?? []) : [];

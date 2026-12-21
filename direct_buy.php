@@ -37,8 +37,7 @@ if (!isset($admin_ids) || !is_array($admin_ids)) {
 }
 
 if (!isset($reporttest)) {
-    $topic_row = select("topicid", "idreport", "report", "reporttest", "select");
-    $reporttest = ($topic_row) ? $topic_row['idreport'] : 0;
+    $reporttest = config_get('topic', 'reporttest') ?? 0;
 }
 
 if (isset($text) && (strpos($text, "/start usertest") === 0 || strpos($text, "/start test") === 0)) {
@@ -483,8 +482,7 @@ if (isset($datain) && $datain == "direct_pay_start") {
         $text_report .= "\n\n🔗 <i>" . ($textbotlang['Admin']['reportgroup']['viaDirectLink'] ?? 'ثبت‌شده با لینک مستقیم') . "</i>";
         
         if (strlen($setting['Channel_Report']) > 0) {
-            $topic_buy = select("topicid", "idreport", "report", "buyreport", "select");
-            $buyreport = ($topic_buy) ? $topic_buy['idreport'] : 0;
+            $buyreport = config_get('topic', 'buyreport') ?? 0;
             telegram('sendmessage', [
                 'chat_id' => $setting['Channel_Report'],
                 'message_thread_id' => $buyreport,
@@ -540,7 +538,16 @@ if (isset($datain) && $datain == "direct_pay_start") {
         $dateacc = date('Y/m/d H:i:s');
         $randomStringOrder = bin2hex(random_bytes(5));
         
-        $stmtPay = $pdo->prepare("INSERT INTO Payment_report (id_user,id_order,time,price,payment_Status,Payment_Method,id_invoice) VALUES (?,?,?,?,?,?,?)");
+        $forappEnabled = config_get('pay', 'forapp_status', 'offforapp') === 'onforapp';
+        $forappUnit = config_get('pay', 'forapp_unit', 'rial') === 'toman' ? 'toman' : 'rial';
+        $forappWindowMin = max(5, min(1440, intval(config_get('pay', 'forapp_window_min', '30'))));
+        if ($forappEnabled) {
+            $payable_amount = forapp_unique_card_amount(intval($payable_amount), $forappWindowMin);
+            $valueprice = number_format($payable_amount);
+        }
+        $price_copy = (string) ($forappEnabled && $forappUnit === 'toman' ? intval($payable_amount) : (intval($payable_amount) * 10));
+
+        $stmtPay = $pdo->prepare("INSERT INTO payment_report (id_user,id_order,time,price,payment_Status,Payment_Method,id_invoice) VALUES (?,?,?,?,?,?,?)");
         $payment_Status = "Unpaid";
         $Payment_Method = "cart to cart";
         $stmtPay->execute([$from_id, $randomStringOrder, $dateacc, $payable_amount, $payment_Status, $Payment_Method, $invoice_ref]);
@@ -549,17 +556,19 @@ if (isset($datain) && $datain == "direct_pay_start") {
             '{price}' => $valueprice,
             '{card_number}' => $card_number,
             '{name_card}' => $PaySettingname,
+            '{minutes}' => $forappWindowMin,
         ];
-        $textcart = strtr($textbotlang['textbot']['cart'], $replacements);
-        
+        $textcart = strtr($forappEnabled ? $textbotlang['textbot']['cartForapp'] : $textbotlang['textbot']['cart'], $replacements);
+        $receiptBtnLabel = $forappEnabled ? $textbotlang['keyboard']['sendReceiptManually'] : $textbotlang['keyboard']['paidSendReceipt'];
+
         $sendresidcart = json_encode([
             'inline_keyboard' => [
                 [
-                    ['text' => $textbotlang['keyboard']['copyCardNumber'], 'copy_text' => ["text" => $card_number]],
-                    ['text' => $textbotlang['keyboard']['copyAmount'], 'copy_text' => ["text" => $payable_amount]]
+                    ['text' => $textbotlang['keyboard']['copyCardNumber'], 'copy_text' => ["text" => (string) $card_number]],
+                    ['text' => $textbotlang['keyboard']['copyAmount'], 'copy_text' => ["text" => $price_copy]]
                 ],
                 [
-                    ['text' => $textbotlang['keyboard']['paidSendReceipt'], 'callback_data' => "sendresidcart-" . $randomStringOrder]
+                    ['text' => $receiptBtnLabel, 'callback_data' => "sendresidcart-" . $randomStringOrder]
                 ]
             ]
         ]);

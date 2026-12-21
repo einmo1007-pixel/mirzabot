@@ -5546,7 +5546,7 @@ $date = time();
         $dateacc = date('Y/m/d H:i:s');
         $randomString = bin2hex(random_bytes(5));
         $invoice = "{$user['Processing_value_tow']}|{$user['Processing_value_one']}";
-        $stmt = $pdo->prepare("INSERT INTO Payment_report (id_user,id_order,time,price,payment_Status,Payment_Method,id_invoice) VALUES (?,?,?,?,?,?,?)");
+        $stmt = $pdo->prepare("INSERT INTO payment_report (id_user,id_order,time,price,payment_Status,Payment_Method,id_invoice) VALUES (?,?,?,?,?,?,?)");
         $payment_Status = "Unpaid";
         $Payment_Method = "ton offline";
         $stmt->execute([$from_id, $randomString, $dateacc, $user['Processing_value'], $payment_Status, $Payment_Method, $invoice]);
@@ -5682,7 +5682,7 @@ $date = time();
     step('cart_to_cart_user', $from_id);
     update("user", "Processing_value", $dataget[1], "id", $from_id);
 } elseif (preg_match('/^sendresidton-(.*)/', $datain, $dataget) and $text_inline != null) {
-    $payemntcheck = select("Payment_report", "*", "id_order", $dataget[1], "select");
+    $payemntcheck = select("payment_report", "*", "id_order", $dataget[1], "select");
     if (!is_array($payemntcheck) || (string) $payemntcheck['id_user'] !== (string) $from_id) {
         return;
     }
@@ -5705,12 +5705,12 @@ $date = time();
 } elseif ($user['step'] == "getresidton") {
     $format_balance = number_format($user['Balance'], 0);
     step('home', $from_id);
-    $PaymentReport = select("Payment_report", "*", "id_order", $user['Processing_value'], "select");
-    $Paymentusercount = select("Payment_report", "*", "id_user", $PaymentReport['id_user'], "count");
+    $PaymentReport = select("payment_report", "*", "id_order", $user['Processing_value'], "select");
     if ($PaymentReport == false) {
         sendmessage($from_id, $textbotlang['users']['Balance']['restartPurchaseOrPay'], $keyboard, 'HTML');
         return;
     }
+    $Paymentusercount = select("payment_report", "*", "id_user", $PaymentReport['id_user'], "count");
     $Confirm_pay = json_encode([
         'inline_keyboard' => [
             [
@@ -5802,10 +5802,10 @@ $date = time();
     } else {
         sendmessage($from_id, $textbotlang['users']['Balance']['sendReceipt'], $keyboard, 'HTML');
     }
-    update("Payment_report", "payment_Status", "waiting", "id_order", $PaymentReport['id_order']);
-    update("Payment_report", "dec_not_confirmed", "$text $caption", "id_order", $PaymentReport['id_order']);
+    update("payment_report", "payment_Status", "waiting", "id_order", $PaymentReport['id_order']);
+    update("payment_report", "dec_not_confirmed", "$text $caption", "id_order", $PaymentReport['id_order']);
     $dateacc = date('Y/m/d H:i:s');
-    update("Payment_report", "at_updated", $dateacc, "id_order", $PaymentReport['id_order']);
+    update("payment_report", "at_updated", $dateacc, "id_order", $PaymentReport['id_order']);
 } elseif (preg_match('/^sendresidarze-(.*)/', $datain, $dataget) and $text_inline != null) {
     $payemntcheck = select("payment_report", "*", "id_order", $dataget[1], "select");
     if (!is_array($payemntcheck) || (string) $payemntcheck['id_user'] !== (string) $from_id) {
