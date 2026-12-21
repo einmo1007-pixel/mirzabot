@@ -4976,8 +4976,8 @@ $date = time();
         }
         $valueprice = number_format($payablePrice);
         $forappFooter = $forappManualReceipt
-            ? 'اگر مبلغ دیگری واریز کردید یا تایید خودکار انجام نشد، از دکمه «📎 ارسال دستی رسید» استفاده کنید.'
-            : 'اگر مبلغ دیگری واریز کردید یا تایید خودکار انجام نشد، با پشتیبانی در ارتباط باشید.';
+            ? 'در صورت واریز مبلغ متفاوت یا عدم تایید خودکار، از دکمه «ارسال دستی رسید» استفاده کنید.'
+            : 'در صورت واریز مبلغ متفاوت یا عدم تایید خودکار، با پشتیبانی در ارتباط باشید.';
         $replacements = [
             '{price}' => $valueprice,
             '{price_rial}' => number_format($payablePrice * 10),
@@ -5008,6 +5008,11 @@ $date = time();
             $inlineRows[] = [
                 ['text' => $textbotlang['keyboard']['copyCardNumber'], 'copy_text' => ["text" => (string) $card_number]],
                 ['text' => $textbotlang['keyboard']['copyAmount'], 'copy_text' => ["text" => $price_copy]]
+            ];
+        }
+        if ($forappEnabled) {
+            $inlineRows[] = [
+                ['text' => 'انصراف', 'callback_data' => "cancelforapp-" . $randomString]
             ];
         }
         if ($showManualReceiptBtn) {
@@ -5653,6 +5658,36 @@ $date = time();
         $message_id = sendmessage($from_id, $textstar, $paymentkeyboard, 'HTML');
         updatePaymentMessageId($message_id, $randomString);
     }
+} elseif (preg_match('/^cancelforapp-(.*)/', $datain, $dataget)) {
+    $payemntcheck = select("payment_report", "*", "id_order", $dataget[1], "select");
+    if (!is_array($payemntcheck) || (string) $payemntcheck['id_user'] !== (string) $from_id) {
+        return;
+    }
+    if ($payemntcheck['payment_Status'] == "paid") {
+        if ($callback_query_id) {
+            telegram('answerCallbackQuery', [
+                'callback_query_id' => $callback_query_id,
+                'text' => strip_tags($textbotlang['users']['Balance']['alreadyConfirmed']),
+                'show_alert' => true,
+            ]);
+        }
+        return;
+    }
+    if ($payemntcheck['payment_Status'] == "Unpaid") {
+        $cancelStmt = $pdo->prepare("UPDATE payment_report SET payment_Status = 'expire', dec_not_confirmed = 'cancelled' WHERE id_order = ? AND payment_Status = 'Unpaid'");
+        $cancelStmt->execute([$payemntcheck['id_order']]);
+        clearSelectCache('payment_report');
+    }
+    config_set('pay_premsg', (string) $from_id, '0');
+    deletemessage($from_id, $message_id);
+    step('home', $from_id);
+    if ($callback_query_id) {
+        telegram('answerCallbackQuery', [
+            'callback_query_id' => $callback_query_id,
+            'text' => 'پرداخت لغو شد.',
+        ]);
+    }
+    sendmessage($from_id, 'پرداخت لغو شد و به صفحه اصلی بازگشتید.', $keyboard, 'HTML');
 } elseif (preg_match('/^sendresidcart-(.*)/', $datain, $dataget)) {
     $timefivemin = time() - 120;
     $timefivemin = date('Y/m/d H:i:s', intval($timefivemin));
