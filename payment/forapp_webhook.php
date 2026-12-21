@@ -158,6 +158,10 @@ if ($claimStmt->rowCount() === 0) {
     forapp_respond(200, 'already paid');
 }
 
+if (!empty($payment['message_id'])) {
+    deletemessage($payment['id_user'], $payment['message_id']);
+}
+
 DirectPayment($orderId, __DIR__ . '/../images.jpg');
 
 $pricecashback = config_get('pay', 'chashbackcart', '0');

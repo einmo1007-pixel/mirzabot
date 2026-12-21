@@ -4976,8 +4976,8 @@ $date = time();
         }
         $valueprice = number_format($payablePrice);
         $forappFooter = $forappManualReceipt
-            ? 'در صورت واریز مبلغ متفاوت یا عدم تایید خودکار، از دکمه «ارسال دستی رسید» استفاده کنید.'
-            : 'در صورت واریز مبلغ متفاوت یا عدم تایید خودکار، با پشتیبانی در ارتباط باشید.';
+            ? '📎 در صورت واریز مبلغ متفاوت یا عدم تایید خودکار، از دکمه «ارسال دستی رسید» استفاده کنید.'
+            : '💬 در صورت واریز مبلغ متفاوت یا عدم تایید خودکار، با پشتیبانی در ارتباط باشید.';
         $replacements = [
             '{price}' => $valueprice,
             '{price_rial}' => number_format($payablePrice * 10),
@@ -5010,14 +5010,14 @@ $date = time();
                 ['text' => $textbotlang['keyboard']['copyAmount'], 'copy_text' => ["text" => $price_copy]]
             ];
         }
-        if ($forappEnabled) {
-            $inlineRows[] = [
-                ['text' => 'انصراف', 'callback_data' => "cancelforapp-" . $randomString]
-            ];
-        }
         if ($showManualReceiptBtn) {
             $inlineRows[] = [
                 ['text' => $receiptBtnLabel, 'callback_data' => "sendresidcart-" . $randomString]
+            ];
+        }
+        if ($forappEnabled) {
+            $inlineRows[] = [
+                ['text' => 'انصراف', 'callback_data' => "cancelforapp-" . $randomString]
             ];
         }
         $sendresidcart = !empty($inlineRows) ? json_encode(['inline_keyboard' => $inlineRows]) : null;
