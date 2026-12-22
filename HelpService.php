@@ -4,7 +4,7 @@ final class MirzaHelpService
 {
     private static function privateDir(): string
     {
-        $dir = dirname(__DIR__) . '/storage/private';
+        $dir = __DIR__ . '/storage/private';
         if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
             return '';
         }
@@ -116,7 +116,7 @@ final class MirzaHelpService
 
     public static function importDefaults(PDO $pdo, bool $useCategories = false): array
     {
-        $file = dirname(__DIR__) . '/default_help.json';
+        $file = __DIR__ . '/default_help.json';
         if (!is_file($file)) {
             return ['added' => 0, 'skipped' => 0];
         }

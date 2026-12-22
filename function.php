@@ -2115,11 +2115,11 @@ function isClientIpInRange($clientIp, $lowerBound, $upperBound)
     return strcmp($clientPacked, $lowerPacked) >= 0 && strcmp($clientPacked, $upperPacked) <= 0;
 }
 
-require_once __DIR__ . '/lib/WebhookAuth.php';
-require_once __DIR__ . '/lib/ApiCredential.php';
-require_once __DIR__ . '/lib/TicketService.php';
-require_once __DIR__ . '/lib/HelpService.php';
-require_once __DIR__ . '/lib/AutoDiscountService.php';
+require_once __DIR__ . '/WebhookAuth.php';
+require_once __DIR__ . '/ApiCredential.php';
+require_once __DIR__ . '/TicketService.php';
+require_once __DIR__ . '/HelpService.php';
+require_once __DIR__ . '/AutoDiscountService.php';
 
 function webhookSecretMatches($secret)
 {

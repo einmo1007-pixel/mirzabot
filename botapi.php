@@ -1,6 +1,6 @@
 <?php
 require_once 'config.php';
-require_once __DIR__ . '/lib/TelegramTransport.php';
+require_once __DIR__ . '/TelegramTransport.php';
 function isTelegramChatIdEmpty($chat_id): bool
 {
     if ($chat_id === null || $chat_id === false) {

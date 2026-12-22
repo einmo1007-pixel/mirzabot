@@ -14,7 +14,7 @@ final class MirzaTicketService
 
     private static function privateDir(): string
     {
-        $dir = dirname(__DIR__) . '/storage/private';
+        $dir = __DIR__ . '/storage/private';
         if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
             return '';
         }
