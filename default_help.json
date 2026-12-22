@@ -1,0 +1,41 @@
+[
+    {
+        "name_os": "📱 اتصال در اندروید",
+        "category": "",
+        "description": "<b>📱 اتصال در اندروید (v2rayNG)</b>\n\n۱. نرم‌افزار <b>v2rayNG</b> را نصب کنید.\n۲. لینک اشتراک را از بخش «مدیریت سرویس» کپی کنید.\n۳. در برنامه روی <b>+</b> بزنید و گزینه <b>Import config from clipboard</b> را انتخاب کنید (یا در منوی Subscription لینک را اضافه کنید).\n۴. سرور را انتخاب و دکمه اتصال را لمس کنید.",
+        "buttons": [
+            {"text": "دانلود v2rayNG", "url": "https://github.com/2dust/v2rayNG/releases"}
+        ]
+    },
+    {
+        "name_os": "🍎 اتصال در آیفون و آیپد (iOS)",
+        "category": "",
+        "description": "<b>🍎 اتصال در آیفون و آیپد</b>\n\n۱. یکی از برنامه‌های <b>Streisand</b> یا <b>V2Box</b> را از App Store نصب کنید.\n۲. لینک اشتراک را کپی کنید.\n۳. در برنامه روی <b>+</b> بزنید و <b>Import from Clipboard</b> را انتخاب کنید.\n۴. کانفیگ را انتخاب و متصل شوید.",
+        "buttons": [
+            {"text": "دانلود Streisand", "url": "https://apps.apple.com/app/streisand/id6484793545"},
+            {"text": "دانلود V2Box", "url": "https://apps.apple.com/app/v2box-v2ray-client/id6446814690"}
+        ]
+    },
+    {
+        "name_os": "💻 اتصال در ویندوز",
+        "category": "",
+        "description": "<b>💻 اتصال در ویندوز (v2rayN)</b>\n\n۱. نرم‌افزار <b>v2rayN</b> را دانلود و استخراج کنید.\n۲. لینک اشتراک را کپی کنید.\n۳. در برنامه از منوی <b>Subscription Group</b> گزینه <b>Import batch URLs from clipboard</b> را بزنید.\n۴. روی سرور دوبار کلیک کنید و حالت <b>System Proxy</b> را فعال نمایید.",
+        "buttons": [
+            {"text": "دانلود v2rayN", "url": "https://github.com/2dust/v2rayN/releases"}
+        ]
+    },
+    {
+        "name_os": "🍏 اتصال در مک‌بوک (macOS)",
+        "category": "",
+        "description": "<b>🍏 اتصال در macOS</b>\n\n۱. برنامه <b>V2Box</b> یا <b>Streisand</b> را نصب کنید.\n۲. لینک اشتراک را کپی و داخل برنامه ایمپورت کنید.\n۳. سرور را انتخاب کرده و اتصال را فعال نمایید.",
+        "buttons": [
+            {"text": "دانلود V2Box", "url": "https://apps.apple.com/app/v2box-v2ray-client/id6446814690"}
+        ]
+    },
+    {
+        "name_os": "🔄 به‌روزرسانی لینک اشتراک",
+        "category": "",
+        "description": "<b>🔄 به‌روزرسانی لینک اشتراک</b>\n\nبرای دریافت آخرین سرورها و بهینه‌سازی‌ها:\n• در برنامه روی لینک اشتراک گزینه <b>Update Subscription</b> را بزنید.\n• اگر از کانفیگ تکی استفاده می‌کنید، از بخش «مدیریت سرویس» لینک اشتراک اصلی را وارد کنید.",
+        "buttons": []
+    }
+]

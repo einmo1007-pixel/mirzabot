@@ -376,7 +376,8 @@ $tonoffline_keyboard = json_encode([
 $keyboardhelpadmin = json_encode([
     'keyboard' => [
         [['text' => $textbotlang['keyboard']['addEducation']], ['text' => $textbotlang['keyboard']['deleteEducation']]],
-        [['text' => $textbotlang['keyboard']['editEducation']]],
+        [['text' => $textbotlang['keyboard']['editEducation']], ['text' => $textbotlang['keyboard']['manageHelpButtons']]],
+        [['text' => $textbotlang['keyboard']['importDefaultHelp']]],
         [['text' => $textbotlang['Admin']['backAdminBtn']], ['text' => $textbotlang['Admin']['backMenuBtn']]]
     ],
     'resize_keyboard' => true
@@ -386,6 +387,7 @@ $shopkeyboard = json_encode([
         [['text' => $textbotlang['keyboard']['shopFeatureStatus']]],
         [['text' => $textbotlang['keyboard']['manageCategory']], ['text' => $textbotlang['keyboard']['manageProducts']]],
         [['text' => $textbotlang['keyboard']['manageGiftCode']], ['text' => $textbotlang['keyboard']['manageDiscountCode']]],
+        [['text' => $textbotlang['keyboard']['autoDiscountBtn']]],
         [['text' => $textbotlang['keyboard']['minBulkBalance']], ['text' => $textbotlang['keyboard']['renewalCashback']]],
         [['text' => $textbotlang['Admin']['backAdminBtn']], ['text' => $textbotlang['Admin']['backMenuBtn']]]
     ],
@@ -835,6 +837,9 @@ foreach ($helpRows as $result) {
         ['text' => $result['category'], 'callback_data' => "helpctg_{$catId}"]
     ];
 }
+$helpcwtgory['inline_keyboard'][] = [
+    ['text' => $textbotlang['textbot']['faq'], 'callback_data' => "fqQuestions"],
+];
 if ($setting['linkappstatus'] == "1") {
     $helpcwtgory['inline_keyboard'][] = [
         ['text' => $textbotlang['keyboard']['appDownloadLink'], 'callback_data' => "linkappdownlod"],
@@ -1101,7 +1106,6 @@ if ($setting['statussupportpv'] == "onpvsupport") {
     $supportoption = json_encode([
         'inline_keyboard' => [
             [
-                ['text' => $textbotlang['textbot']['faq'], 'callback_data' => "fqQuestions"],
                 ['text' => $textbotlang['keyboard']['sendMessageToSupport'], 'url' => "https://t.me/{$setting['id_support']}"],
             ],
             [
@@ -1114,7 +1118,6 @@ if ($setting['statussupportpv'] == "onpvsupport") {
     $supportoption = json_encode([
         'inline_keyboard' => [
             [
-                ['text' => $textbotlang['textbot']['faq'], 'callback_data' => "fqQuestions"],
                 ['text' => $textbotlang['keyboard']['sendMessageToSupport'], 'callback_data' => "support"],
             ],
             [

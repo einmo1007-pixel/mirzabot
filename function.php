@@ -2118,6 +2118,8 @@ function isClientIpInRange($clientIp, $lowerBound, $upperBound)
 require_once __DIR__ . '/lib/WebhookAuth.php';
 require_once __DIR__ . '/lib/ApiCredential.php';
 require_once __DIR__ . '/lib/TicketService.php';
+require_once __DIR__ . '/lib/HelpService.php';
+require_once __DIR__ . '/lib/AutoDiscountService.php';
 
 function webhookSecretMatches($secret)
 {

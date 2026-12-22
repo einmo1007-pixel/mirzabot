@@ -68,7 +68,8 @@ $backmenu_register([
     "addchannelid", "limit_usertest_allusers", "getimagebackgroundqr", "getpricereqagent",
     "getcronvolumere", "on_hold_day", "getdaycron", "getvolumewarn", "getdaywarn", "getlowbalancealert", "getsessiontimeout",
     "get_trust_channel", "get_quick_charge_amounts",
-    "admtk_reply_wait", "admtk_search_wait", "admtk_new_uid", "admtk_new_subject", "admtk_new_body"
+    "admtk_reply_wait", "admtk_search_wait", "admtk_new_uid", "admtk_new_subject", "admtk_new_body",
+    "hb_title", "hb_url", "ad_name", "ad_percent", "ad_min_price"
 ], $setting_panel);
 $gatewayNumberSettings = [];
 $gatewayTutorialSettings = [];
@@ -1040,6 +1041,182 @@ elseif ($datain == "systemsms") {
     step('home', $from_id);
 } elseif ($text == $textbotlang['keyboard']['educationSection'] && $adminrulecheck['rule'] == "administrator") {
     sendmessage($from_id, $textbotlang['users']['selectoption'], $keyboardhelpadmin, 'HTML');
+} elseif ($text == $textbotlang['keyboard']['importDefaultHelp'] && $adminrulecheck['rule'] == "administrator") {
+    $res = MirzaHelpService::importDefaults($pdo, ($setting['categoryhelp'] ?? '0') == '1');
+    sendmessage($from_id, sprintf($textbotlang['users']['help']['importedResult'], $res['added'], $res['skipped']), $keyboardhelpadmin, 'HTML');
+} elseif (($text == $textbotlang['keyboard']['manageHelpButtons'] || $datain == 'hb_list') && $adminrulecheck['rule'] == "administrator") {
+    $hLang = $textbotlang['users']['help'];
+    $helpRows = select("help", "*", null, null, "fetchAll") ?: [];
+    $kbRows = [];
+    foreach ($helpRows as $hr) {
+        $bCount = count(MirzaHelpService::getButtons(intval($hr['id'])));
+        $kbRows[] = [['text' => "{$hr['name_os']} ({$bCount})", 'callback_data' => 'hb_open_' . intval($hr['id'])]];
+    }
+    $kbJson = json_encode(['inline_keyboard' => $kbRows], JSON_UNESCAPED_UNICODE);
+    if ($datain == 'hb_list' && intval($message_id) > 0) {
+        Editmessagetext($from_id, $message_id, $hLang['askBtnHelp'], $kbJson, 'HTML');
+    } else {
+        sendmessage($from_id, $hLang['askBtnHelp'], $kbJson, 'HTML');
+    }
+} elseif (preg_match('/^hb_open_(\d+)$/', $datain, $hbMatch) && $adminrulecheck['rule'] == "administrator") {
+    $hLang = $textbotlang['users']['help'];
+    $hid = intval($hbMatch[1]);
+    $hRow = select("help", "*", "id", $hid, "select");
+    if (!is_array($hRow)) {
+        return;
+    }
+    $btns = MirzaHelpService::getButtons($hid);
+    $kbRows = [];
+    foreach ($btns as $bIdx => $btn) {
+        $kbRows[] = [['text' => sprintf($hLang['btnRemovePrefix'], $btn['text']), 'callback_data' => "hb_del_{$hid}_{$bIdx}"]];
+    }
+    $kbRows[] = [['text' => $hLang['btnAddLink'], 'callback_data' => "hb_add_{$hid}"]];
+    $kbRows[] = [['text' => $textbotlang['users']['backmenu'], 'callback_data' => 'hb_list']];
+    Editmessagetext($from_id, $message_id, sprintf($hLang['btnManagerHeader'], htmlspecialchars((string) $hRow['name_os'], ENT_QUOTES, 'UTF-8'), count($btns)), json_encode(['inline_keyboard' => $kbRows], JSON_UNESCAPED_UNICODE), 'HTML');
+} elseif (preg_match('/^hb_del_(\d+)_(\d+)$/', $datain, $hbDelMatch) && $adminrulecheck['rule'] == "administrator") {
+    $hLang = $textbotlang['users']['help'];
+    $hid = intval($hbDelMatch[1]);
+    $bIdx = intval($hbDelMatch[2]);
+    MirzaHelpService::removeButton($hid, $bIdx);
+    $hRow = select("help", "*", "id", $hid, "select");
+    $btns = MirzaHelpService::getButtons($hid);
+    $kbRows = [];
+    foreach ($btns as $idx => $btn) {
+        $kbRows[] = [['text' => sprintf($hLang['btnRemovePrefix'], $btn['text']), 'callback_data' => "hb_del_{$hid}_{$idx}"]];
+    }
+    $kbRows[] = [['text' => $hLang['btnAddLink'], 'callback_data' => "hb_add_{$hid}"]];
+    $kbRows[] = [['text' => $textbotlang['users']['backmenu'], 'callback_data' => 'hb_list']];
+    Editmessagetext($from_id, $message_id, sprintf($hLang['btnManagerHeader'], htmlspecialchars((string) ($hRow['name_os'] ?? ''), ENT_QUOTES, 'UTF-8'), count($btns)), json_encode(['inline_keyboard' => $kbRows], JSON_UNESCAPED_UNICODE), 'HTML');
+    if ($callback_query_id) {
+        telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id, 'text' => $hLang['btnRemoved']]);
+    }
+} elseif (preg_match('/^hb_add_(\d+)$/', $datain, $hbAddMatch) && $adminrulecheck['rule'] == "administrator") {
+    $hLang = $textbotlang['users']['help'];
+    update('user', 'Processing_value', json_encode(['help_id' => intval($hbAddMatch[1])]), 'id', $from_id);
+    step('hb_title', $from_id);
+    sendmessage($from_id, $hLang['askBtnTitle'], $backadmin, 'HTML');
+} elseif ($user['step'] == 'hb_title' && $text && $adminrulecheck['rule'] == "administrator") {
+    $hLang = $textbotlang['users']['help'];
+    $draft = json_decode((string) $user['Processing_value'], true);
+    if (!is_array($draft) || empty($draft['help_id'])) {
+        step('home', $from_id);
+        return;
+    }
+    $draft['title'] = trim((string) $text);
+    update('user', 'Processing_value', json_encode($draft, JSON_UNESCAPED_UNICODE), 'id', $from_id);
+    step('hb_url', $from_id);
+    sendmessage($from_id, $hLang['askBtnUrl'], $backadmin, 'HTML');
+} elseif ($user['step'] == 'hb_url' && $text && $adminrulecheck['rule'] == "administrator") {
+    $hLang = $textbotlang['users']['help'];
+    $url = trim((string) $text);
+    if (!filter_var($url, FILTER_VALIDATE_URL)) {
+        sendmessage($from_id, $hLang['invalidBtnUrl'], $backadmin, 'HTML');
+        return;
+    }
+    $draft = json_decode((string) $user['Processing_value'], true);
+    $hid = intval($draft['help_id'] ?? 0);
+    $title = (string) ($draft['title'] ?? '');
+    MirzaHelpService::addButton($hid, $title, $url);
+    step('home', $from_id);
+    sendmessage($from_id, $hLang['btnAdded'], json_encode(['inline_keyboard' => [[['text' => $textbotlang['users']['backmenu'], 'callback_data' => "hb_open_{$hid}"]]]], JSON_UNESCAPED_UNICODE), 'HTML');
+} elseif (($text == $textbotlang['keyboard']['autoDiscountBtn'] || $datain == 'ad_list') && $adminrulecheck['rule'] == "administrator") {
+    $adLang = $textbotlang['Admin']['autoDiscount'];
+    $rules = MirzaAutoDiscountService::all();
+    $kbRows = [];
+    foreach ($rules as $rule) {
+        $icon = !empty($rule['active']) ? '🟢' : '🔴';
+        $rId = (string) ($rule['id'] ?? '');
+        $rName = (string) ($rule['name'] ?? '');
+        $rPct = intval($rule['percent'] ?? 0);
+        $kbRows[] = [
+            ['text' => "{$icon} {$rName} ({$rPct}%)", 'callback_data' => "ad_toggle_{$rId}"],
+            ['text' => $adLang['btnDelete'], 'callback_data' => "ad_del_{$rId}"],
+        ];
+    }
+    $kbRows[] = [['text' => $adLang['btnNew'], 'callback_data' => 'ad_new']];
+    $adText = count($rules) > 0 ? $adLang['title'] : $adLang['empty'];
+    $adKb = json_encode(['inline_keyboard' => $kbRows], JSON_UNESCAPED_UNICODE);
+    if ($datain == 'ad_list' && intval($message_id) > 0) {
+        Editmessagetext($from_id, $message_id, $adText, $adKb, 'HTML');
+    } else {
+        sendmessage($from_id, $adText, $adKb, 'HTML');
+    }
+} elseif (preg_match('/^ad_toggle_([A-Za-z0-9]+)$/', $datain, $adTgl) && $adminrulecheck['rule'] == "administrator") {
+    $adLang = $textbotlang['Admin']['autoDiscount'];
+    $state = MirzaAutoDiscountService::toggle($adTgl[1]);
+    if ($callback_query_id && $state !== null) {
+        telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id, 'text' => $state ? $adLang['toggledOn'] : $adLang['toggledOff']]);
+    }
+    $rules = MirzaAutoDiscountService::all();
+    $kbRows = [];
+    foreach ($rules as $rule) {
+        $icon = !empty($rule['active']) ? '🟢' : '🔴';
+        $rId = (string) ($rule['id'] ?? '');
+        $rName = (string) ($rule['name'] ?? '');
+        $rPct = intval($rule['percent'] ?? 0);
+        $kbRows[] = [
+            ['text' => "{$icon} {$rName} ({$rPct}%)", 'callback_data' => "ad_toggle_{$rId}"],
+            ['text' => $adLang['btnDelete'], 'callback_data' => "ad_del_{$rId}"],
+        ];
+    }
+    $kbRows[] = [['text' => $adLang['btnNew'], 'callback_data' => 'ad_new']];
+    Editmessagetext($from_id, $message_id, count($rules) > 0 ? $adLang['title'] : $adLang['empty'], json_encode(['inline_keyboard' => $kbRows], JSON_UNESCAPED_UNICODE), 'HTML');
+} elseif (preg_match('/^ad_del_([A-Za-z0-9]+)$/', $datain, $adDel) && $adminrulecheck['rule'] == "administrator") {
+    $adLang = $textbotlang['Admin']['autoDiscount'];
+    MirzaAutoDiscountService::delete($adDel[1]);
+    if ($callback_query_id) {
+        telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id, 'text' => $adLang['deleted']]);
+    }
+    $rules = MirzaAutoDiscountService::all();
+    $kbRows = [];
+    foreach ($rules as $rule) {
+        $icon = !empty($rule['active']) ? '🟢' : '🔴';
+        $rId = (string) ($rule['id'] ?? '');
+        $rName = (string) ($rule['name'] ?? '');
+        $rPct = intval($rule['percent'] ?? 0);
+        $kbRows[] = [
+            ['text' => "{$icon} {$rName} ({$rPct}%)", 'callback_data' => "ad_toggle_{$rId}"],
+            ['text' => $adLang['btnDelete'], 'callback_data' => "ad_del_{$rId}"],
+        ];
+    }
+    $kbRows[] = [['text' => $adLang['btnNew'], 'callback_data' => 'ad_new']];
+    Editmessagetext($from_id, $message_id, count($rules) > 0 ? $adLang['title'] : $adLang['empty'], json_encode(['inline_keyboard' => $kbRows], JSON_UNESCAPED_UNICODE), 'HTML');
+} elseif ($datain == 'ad_new' && $adminrulecheck['rule'] == "administrator") {
+    step('ad_name', $from_id);
+    sendmessage($from_id, $textbotlang['Admin']['autoDiscount']['askName'], $backadmin, 'HTML');
+} elseif ($user['step'] == 'ad_name' && $text && $adminrulecheck['rule'] == "administrator") {
+    update('user', 'Processing_value', json_encode(['name' => trim((string) $text)], JSON_UNESCAPED_UNICODE), 'id', $from_id);
+    step('ad_percent', $from_id);
+    sendmessage($from_id, $textbotlang['Admin']['autoDiscount']['askPercent'], $backadmin, 'HTML');
+} elseif ($user['step'] == 'ad_percent' && $text && $adminrulecheck['rule'] == "administrator") {
+    $pct = trim((string) $text);
+    if (!ctype_digit($pct) || intval($pct) < 1 || intval($pct) > 99) {
+        sendmessage($from_id, $textbotlang['Admin']['autoDiscount']['invalidPercent'], $backadmin, 'HTML');
+        return;
+    }
+    $draft = json_decode((string) $user['Processing_value'], true);
+    if (!is_array($draft)) {
+        $draft = [];
+    }
+    $draft['percent'] = intval($pct);
+    update('user', 'Processing_value', json_encode($draft, JSON_UNESCAPED_UNICODE), 'id', $from_id);
+    step('ad_min_price', $from_id);
+    sendmessage($from_id, $textbotlang['Admin']['autoDiscount']['askMinPrice'], $backadmin, 'HTML');
+} elseif ($user['step'] == 'ad_min_price' && isset($text) && $adminrulecheck['rule'] == "administrator") {
+    $adLang = $textbotlang['Admin']['autoDiscount'];
+    $minRaw = trim((string) $text);
+    if (!ctype_digit($minRaw)) {
+        sendmessage($from_id, $adLang['invalidMinPrice'], $backadmin, 'HTML');
+        return;
+    }
+    $draft = json_decode((string) $user['Processing_value'], true);
+    $created = MirzaAutoDiscountService::create([
+        'name' => (string) ($draft['name'] ?? ''),
+        'percent' => intval($draft['percent'] ?? 10),
+        'min_price' => intval($minRaw),
+    ]);
+    step('home', $from_id);
+    sendmessage($from_id, sprintf($adLang['saved'], htmlspecialchars($created['name'], ENT_QUOTES, 'UTF-8'), $created['percent']), json_encode(['inline_keyboard' => [[['text' => $textbotlang['keyboard']['autoDiscountBtn'], 'callback_data' => 'ad_list']]]], JSON_UNESCAPED_UNICODE), 'HTML');
 } elseif ($text == $textbotlang['keyboard']['addEducation'] && $adminrulecheck['rule'] == "administrator") {
     sendmessage($from_id, $textbotlang['Admin']['Help']['getAddName'], $backadmin, 'HTML');
     step('add_name_help', $from_id);
