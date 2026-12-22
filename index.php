@@ -601,8 +601,10 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     } else {
         sendmessage($from_id, $textbotlang['users']['sell']['service_sell'], $keyboard_json, 'html');
     }
-} elseif (preg_match('/^srvflt_(all|active|on_hold|expired)$/', $datain, $srvFltMatch)) {
+} elseif (preg_match('/^srvflt_(all|active|on_hold|expired)(?:_(\d+))?$/', $datain, $srvFltMatch)) {
     $srvFilter = $srvFltMatch[1];
+    $srvPage = isset($srvFltMatch[2]) ? max(1, intval($srvFltMatch[2])) : 1;
+    $srvPerPage = 20;
     $allCntStmt = $pdo->prepare("SELECT status, COUNT(*) AS cnt FROM invoice WHERE id_user = ? AND status IN ('active','end_of_time','end_of_volume','sendedwarn','send_on_hold') GROUP BY status");
     $allCntStmt->execute([$from_id]);
     $srvCounts = ['all' => 0, 'active' => 0, 'on_hold' => 0, 'expired' => 0];
@@ -624,6 +626,12 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
         'expired' => "status IN ('end_of_time','end_of_volume')",
         default => "status IN ('active','end_of_time','end_of_volume','sendedwarn','send_on_hold')",
     };
+    $totalFiltered = $srvCounts[$srvFilter] ?? 0;
+    $totalPages = max(1, (int) ceil($totalFiltered / $srvPerPage));
+    if ($srvPage > $totalPages) {
+        $srvPage = $totalPages;
+    }
+    $srvOffset = ($srvPage - 1) * $srvPerPage;
     $lblAll = ($srvFilter === 'all' ? '• ' : '') . sprintf($textbotlang['users']['status']['filterAll'], $srvCounts['all']);
     $lblAct = ($srvFilter === 'active' ? '• ' : '') . sprintf($textbotlang['users']['status']['filterActive'], $srvCounts['active']);
     $lblHold = ($srvFilter === 'on_hold' ? '• ' : '') . sprintf($textbotlang['users']['status']['filterOnHold'], $srvCounts['on_hold']);
@@ -640,8 +648,11 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
             ],
         ],
     ];
-    $stmt = $pdo->prepare("SELECT * FROM invoice WHERE id_user = :from_id AND {$whereSql} ORDER BY time_sell DESC LIMIT 0, 20");
-    $stmt->execute([':from_id' => $from_id]);
+    $stmt = $pdo->prepare("SELECT * FROM invoice WHERE id_user = :from_id AND {$whereSql} ORDER BY time_sell DESC LIMIT :srv_offset, :srv_limit");
+    $stmt->bindValue(':from_id', $from_id, PDO::PARAM_STR);
+    $stmt->bindValue(':srv_offset', $srvOffset, PDO::PARAM_INT);
+    $stmt->bindValue(':srv_limit', $srvPerPage, PDO::PARAM_INT);
+    $stmt->execute();
     while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
         $data = ($setting['statusnamecustom'] == 'onnamecustom' && !empty($row['note'])) ? " | {$row['note']}" : '';
         $keyboardlists['inline_keyboard'][] = [
@@ -651,10 +662,22 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
             ],
         ];
     }
-    $keyboardlists['inline_keyboard'][] = [
-        ['text' => $textbotlang['users']['page']['next'], 'callback_data' => 'next_page'],
-        ['text' => $textbotlang['users']['search']['title'], 'callback_data' => 'searchservice'],
-    ];
+    $keyboardlists['inline_keyboard'][] = [['text' => $textbotlang['users']['search']['title'], 'callback_data' => 'searchservice']];
+    if ($setting['NotUser'] == "onnotuser") {
+        $keyboardlists['inline_keyboard'][] = [['text' => $textbotlang['users']['page']['notusernameme'], 'callback_data' => 'notusernameme']];
+    }
+    if ($totalPages > 1) {
+        $pgRow = [];
+        if ($srvPage < $totalPages) {
+            $pgRow[] = ['text' => $textbotlang['users']['page']['next'], 'callback_data' => "srvflt_{$srvFilter}_" . ($srvPage + 1)];
+        }
+        if ($srvPage > 1) {
+            $pgRow[] = ['text' => $textbotlang['users']['page']['previous'], 'callback_data' => "srvflt_{$srvFilter}_" . ($srvPage - 1)];
+        }
+        if (!empty($pgRow)) {
+            $keyboardlists['inline_keyboard'][] = $pgRow;
+        }
+    }
     $keyboardlists['inline_keyboard'][] = [
         ['text' => $textbotlang['keyboard']['backToMainMenu'], 'callback_data' => 'backuser'],
     ];
@@ -4473,6 +4496,20 @@ $date = time();
         $result = ($priceproduct * $user['pricediscount']) / 100;
         $priceproduct = $priceproduct - $result;
         sendmessage($from_id, sprintf($textbotlang['users']['Discount']['discountapplied'], $user['pricediscount']), null, 'HTML');
+    } elseif ($datain != "confirmandgetserviceDiscount") {
+        $autoDiscRule = MirzaAutoDiscountService::findBest(
+            (string) ($user['agent'] ?? 'allusers'),
+            (string) ($marzban_list_get['name_panel'] ?? ''),
+            (string) ($info_product['code_product'] ?? 'all'),
+            intval($priceproduct)
+        );
+        if ($autoDiscRule !== null) {
+            $priceproduct = MirzaAutoDiscountService::applyDiscount(
+                intval($priceproduct),
+                intval($autoDiscRule['percent'])
+            );
+            sendmessage($from_id, sprintf($textbotlang['Admin']['autoDiscount']['appliedBadge'], htmlspecialchars((string) $autoDiscRule['name'], ENT_QUOTES, 'UTF-8'), intval($autoDiscRule['percent'])), null, 'HTML');
+        }
     }
     $discountApplied = $datain == "confirmandgetserviceDiscount" ? $partsdic[0] : null;
     if ($discountApplied !== null && !consumeDiscountCode($discountApplied, $from_id)) {
