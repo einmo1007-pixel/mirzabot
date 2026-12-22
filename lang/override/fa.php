@@ -733,6 +733,7 @@ return [
         'infoRefreshed' => '✅ اطلاعات به‌روزرسانی شد.',
         'infoUpdated' => '✅ اطلاعات به‌روزرسانی شد.',
         'iranPay4Label' => '💳 آبان گیت‌وی',
+        'optimizeBot' => '🗑 بهینه‌سازی ربات',
         'paidSendReceipt' => '✅ پرداخت کردم | ارسال رسید',
         'payAndGetService' => '💰 پرداخت و دریافت سرویس',
         'receiveMembershipGift' => '🎁 دریافت هدیه عضویت',
