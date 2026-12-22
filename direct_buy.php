@@ -293,7 +293,7 @@ if (isset($text) && strpos($text, "/start buy_") === 0) {
             $stmt = $pdo->prepare($sql);
             $stmt->execute(['payment', $json_data, $req_product_code, $username_ac, "1", $from_id]);
         } catch (Exception $e) {
-            sendmessage($from_id, $textbotlang['common']['erroroccurred'], null, 'HTML');
+            sendmessage($from_id, $textbotlang['users']['erroroccurred'], null, 'HTML');
             return;
         }
 

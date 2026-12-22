@@ -5389,7 +5389,7 @@ if ($datain == "settimecornremove" && $adminrulecheck['rule'] == "administrator"
     sendmessage($from_id, $textbotlang['Admin']['gateway']['savedTonWallet'], $backadmin, 'HTML');
     step("home", $from_id);
 } elseif ($datain == "paygwopt-tonofflineCashback" && $adminrulecheck['rule'] == "administrator") {
-    sendmessage($from_id, $textbotlang['Admin']['gateway']['askCashback'], $backadmin, 'HTML');
+    sendmessage($from_id, $textbotlang['Admin']['price']['askPaymentCashback'], $backadmin, 'HTML');
     step("getcashbacktonoffline", $from_id);
 } elseif ($user['step'] == "getcashbacktonoffline") {
     if (!ctype_digit($text)) {
@@ -5400,7 +5400,7 @@ if ($datain == "settimecornremove" && $adminrulecheck['rule'] == "administrator"
     sendmessage($from_id, $textbotlang['Admin']['gateway']['savedCashback'], $backadmin, 'HTML');
     step("home", $from_id);
 } elseif ($datain == "paygwopt-tonofflineMin" && $adminrulecheck['rule'] == "administrator") {
-    sendmessage($from_id, $textbotlang['Admin']['gateway']['askMinAmount'], $backadmin, 'HTML');
+    sendmessage($from_id, $textbotlang['Admin']['Balance']['askMinDeposit'], $backadmin, 'HTML');
     step("getminsonoffline", $from_id);
 } elseif ($user['step'] == "getminsonoffline") {
     if (!ctype_digit($text)) {
@@ -5411,7 +5411,7 @@ if ($datain == "settimecornremove" && $adminrulecheck['rule'] == "administrator"
     sendmessage($from_id, $textbotlang['Admin']['gateway']['savedMinAmount'], $backadmin, 'HTML');
     step("home", $from_id);
 } elseif ($datain == "paygwopt-tonofflineMax" && $adminrulecheck['rule'] == "administrator") {
-    sendmessage($from_id, $textbotlang['Admin']['gateway']['askMaxAmount'], $backadmin, 'HTML');
+    sendmessage($from_id, $textbotlang['Admin']['Balance']['askMaxDeposit'], $backadmin, 'HTML');
     step("getmaxsonoffline", $from_id);
 } elseif ($user['step'] == "getmaxsonoffline") {
     if (!ctype_digit($text)) {
