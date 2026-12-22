@@ -66,7 +66,8 @@ $backmenu_register(["apiiranpay4", "endpointiranpay4", "getdailyiranpay4"], $aba
 $backmenu_register(["variza_api_token", "variza_webhook_secret"], $keyboardvariza);
 $backmenu_register([
     "addchannelid", "limit_usertest_allusers", "getimagebackgroundqr", "getpricereqagent",
-    "getcronvolumere", "on_hold_day", "getdaycron", "getvolumewarn", "getdaywarn", "getlowbalancealert", "getsessiontimeout"
+    "getcronvolumere", "on_hold_day", "getdaycron", "getvolumewarn", "getdaywarn", "getlowbalancealert", "getsessiontimeout",
+    "get_trust_channel", "get_quick_charge_amounts"
 ], $setting_panel);
 $gatewayNumberSettings = [];
 $gatewayTutorialSettings = [];
@@ -346,6 +347,61 @@ if ($datain == "paygwback") {
     config_set('setting', "limit_usertest_all", $text);
 } elseif ($text == $textbotlang['keyboard']['channelSettings'] && $adminrulecheck['rule'] == "administrator") {
     sendmessage($from_id, $textbotlang['Admin']['channel']['description'], $channelkeyboard, 'HTML');
+} elseif ($text == ($textbotlang['keyboard']['trustChannelBtn'] ?? '📢 کانال اعتماد') && $adminrulecheck['rule'] == "administrator") {
+    $currentTrust = trim((string) (config_all('setting')['trust_channel'] ?? ''));
+    $statusLabel = $currentTrust !== '' ? "<code>$currentTrust</code>" : 'خاموش';
+    $msg = "📢 <b>تنظیم کانال اعتماد</b>\n\nوضعیت فعلی: {$statusLabel}\n\nآیدی کانال (مثل <code>@VentoTrust</code>) یا آیدی عددی (مثل <code>-1001234567890</code>) را ارسال کنید.\nبرای غیرفعال‌سازی عدد <code>0</code> بفرستید.\n\n<i>ربات باید در کانال ادمین با دسترسی ارسال پیام باشد.</i>";
+    sendmessage($from_id, $msg, $backadmin, 'HTML');
+    step('get_trust_channel', $from_id);
+} elseif ($user['step'] == 'get_trust_channel' && $adminrulecheck['rule'] == "administrator") {
+    $val = trim((string) $text);
+    if ($val === '0') {
+        config_set('setting', 'trust_channel', '');
+        sendmessage($from_id, '✅ کانال اعتماد غیرفعال شد.', $setting_panel, 'HTML');
+        step('home', $from_id);
+    } elseif (preg_match('/^@[A-Za-z0-9_]{5,}$/', $val) || preg_match('/^-100\d{5,}$/', $val)) {
+        config_set('setting', 'trust_channel', $val);
+        sendmessage($from_id, "✅ کانال اعتماد ذخیره شد:\n<code>{$val}</code>\n\nرویدادهای خرید، تمدید و شارژ (بدون اطلاعات شخصی کاربران) به‌صورت خودکار منتشر می‌شوند.", $setting_panel, 'HTML');
+        step('home', $from_id);
+    } else {
+        sendmessage($from_id, '⚠️ مقدار نامعتبر است. فقط <code>@username</code>، آیدی عددی <code>-100...</code> یا <code>0</code> برای خاموش‌کردن ارسال کنید.', $backadmin, 'HTML');
+    }
+} elseif ($text == ($textbotlang['keyboard']['quickChargeBtn'] ?? '⚡️ مبالغ شارژ سریع') && $adminrulecheck['rule'] == "administrator") {
+    $currentAmounts = quickWalletAmounts();
+    $formatted = implode('، ', array_map('number_format', $currentAmounts));
+    $msg = "⚡️ <b>تنظیم مبالغ شارژ سریع کیف پول</b>\n\nمبالغ فعلی (تومان):\n<code>{$formatted}</code>\n\nمبالغ جدید (۱ تا ۸ عدد) را با کاما یا خط جدید ارسال کنید:\n<code>50000, 100000, 200000, 500000</code>\n\nبرای بازگشت به پیش‌فرض کلمه <code>default</code> بفرستید.";
+    sendmessage($from_id, $msg, $backadmin, 'HTML');
+    step('get_quick_charge_amounts', $from_id);
+} elseif ($user['step'] == 'get_quick_charge_amounts' && $adminrulecheck['rule'] == "administrator") {
+    $raw = trim((string) $text);
+    if (strtolower($raw) === 'default') {
+        config_set('pay', 'randomwallet_amounts', '');
+        sendmessage($from_id, '✅ مبالغ شارژ سریع به حالت پیش‌فرض بازنشانی شد.', $setting_panel, 'HTML');
+        step('home', $from_id);
+    } else {
+        $parts = preg_split('/[\s,،]+/u', $raw);
+        $amounts = [];
+        foreach ($parts as $part) {
+            $clean = str_replace(['_', '.'], '', trim($part));
+            if ($clean === '') {
+                continue;
+            }
+            if (!ctype_digit($clean) || intval($clean) <= 0) {
+                sendmessage($from_id, '⚠️ لطفاً فقط اعداد صحیح مثبت (به تومان) و جداشده با کاما یا خط جدید ارسال کنید.', $backadmin, 'HTML');
+                return;
+            }
+            $amounts[] = intval($clean);
+        }
+        $amounts = array_values(array_unique($amounts));
+        if (count($amounts) < 1 || count($amounts) > 8) {
+            sendmessage($from_id, '⚠️ تعداد مبالغ باید بین ۱ تا ۸ عدد باشد.', $backadmin, 'HTML');
+            return;
+        }
+        config_set('pay', 'randomwallet_amounts', json_encode($amounts));
+        $formatted = implode('، ', array_map('number_format', $amounts));
+        sendmessage($from_id, "✅ مبالغ شارژ سریع ذخیره شد:\n<code>{$formatted}</code> تومان", $setting_panel, 'HTML');
+        step('home', $from_id);
+    }
 } elseif ($text == $textbotlang['Admin']['Status']['btn'] || $datain == "stat_all_bot") {
     if ($datain == "stat_all_bot") {
         Editmessagetext($from_id, $message_id, statsOverallText(), $keyboard_stat, 'HTML');

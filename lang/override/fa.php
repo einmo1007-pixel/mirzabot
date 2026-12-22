@@ -730,6 +730,8 @@ return [
         'copyCardNumber' => 'کپی شماره کارت',
         'customUsername' => '👤 نام کاربری دلخواه',
         'customChargeAmount' => '✏️ مبلغ دلخواه',
+        'trustChannelBtn' => '📢 کانال اعتماد',
+        'quickChargeBtn' => '⚡️ مبالغ شارژ سریع',
         'customUsernameRandom' => '🎲 نام کاربری دلخواه + عدد تصادفی',
         'getAllConfigs' => '📋 دریافت همه کانفیگ‌ها',
         'getConfig' => '🔗 دریافت کانفیگ',
