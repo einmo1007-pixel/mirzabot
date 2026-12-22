@@ -1,5 +1,6 @@
 <?php
 require_once 'config.php';
+require_once __DIR__ . '/lib/TelegramTransport.php';
 function isTelegramChatIdEmpty($chat_id): bool
 {
     if ($chat_id === null || $chat_id === false) {
@@ -196,9 +197,11 @@ function telegram($method, $datas = [], $token = null, $allowEmojiFallback = tru
     curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
     curl_setopt($ch, CURLOPT_POSTFIELDS, $datas);
 
-    $rawResponse = curl_exec($ch);
+    $transportResults = MirzaTelegramTransport::execute([$ch], (string) $token);
+    $transportResult = $transportResults[0] ?? ['raw' => false, 'errno' => CURLE_FAILED_INIT, 'error' => 'Telegram request failed.'];
+    $rawResponse = $transportResult['raw'];
     if ($rawResponse === false) {
-        $curlError = curl_error($ch);
+        $curlError = (string) ($transportResult['error'] ?? '');
 
         if ($curlError !== '') {
             error_log('Telegram request failed: ' . $curlError);

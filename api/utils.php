@@ -7,6 +7,7 @@ if (isset($_SERVER['SCRIPT_FILENAME']) && realpath($_SERVER['SCRIPT_FILENAME']) 
 
 require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/../function.php';
+require_once __DIR__ . '/../lib/ApiCredential.php';
 
 if (!function_exists('getallheaders')) {
     function getallheaders(): array
@@ -68,8 +69,13 @@ function apiTokens()
 
     $tokens = [];
 
+    $privateToken = MirzaApiCredential::read();
+    if ($privateToken !== '') {
+        $tokens[] = $privateToken;
+    }
+
     $settingToken = trim((string) (config_all('setting', true)['api_token'] ?? ''));
-    if ($settingToken !== '') {
+    if ($settingToken !== '' && !in_array($settingToken, $tokens, true)) {
         $tokens[] = $settingToken;
     }
 
@@ -170,8 +176,8 @@ function logApiRequest($headers, $data, $action)
             "INSERT IGNORE INTO logs_api (header, data, time, ip, actions) VALUES (?, ?, ?, ?, ?)"
         );
         $stmt->execute([
-            json_encode(array_diff_key(array_change_key_case((array) $headers), array_flip(['token', 'authorization', 'cookie']))),
-            json_encode(is_array($data) ? array_diff_key($data, array_flip(['password_panel', 'secret_code', 'token', 'api_token', 'password'])) : $data),
+            json_encode(MirzaApiCredential::redactHeaders((array) $headers), JSON_UNESCAPED_UNICODE),
+            json_encode(is_array($data) ? MirzaApiCredential::redactAuditFields($data) : $data, JSON_UNESCAPED_UNICODE),
             date('Y/m/d H:i:s'),
             $_SERVER['REMOTE_ADDR'] ?? 'unknown',
             $action

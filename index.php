@@ -4884,18 +4884,71 @@ $date = time();
     }
     if ($user['number'] == "none" && $setting['get_number'] == "onAuthenticationphone")
         return;
+    $minRaw = intval(json_decode(config_get('pay', "minbalance"), true)[$user['agent']] ?? 0);
+    $maxRaw = intval(json_decode(config_get('pay', "maxbalance"), true)[$user['agent']] ?? 0);
+    $minbalance = number_format($minRaw);
+    $maxbalance = number_format($maxRaw);
+    $presetAmounts = array_values(array_filter(quickWalletAmounts(), static function ($amount) use ($minRaw, $maxRaw) {
+        if ($minRaw > 0 && $amount < $minRaw) {
+            return false;
+        }
+        if ($maxRaw > 0 && $amount > $maxRaw) {
+            return false;
+        }
+        return true;
+    }));
+    $chargeRows = [];
+    foreach (array_chunk($presetAmounts, 2) as $pair) {
+        $row = [];
+        foreach ($pair as $preset) {
+            $row[] = ['text' => number_format($preset) . ' ' . $textbotlang['common']['labels']['toman'], 'callback_data' => 'quick_charge_' . $preset];
+        }
+        $chargeRows[] = $row;
+    }
+    $chargeRows[] = [['text' => $textbotlang['keyboard']['customChargeAmount'] ?? '✏️ مبلغ دلخواه', 'callback_data' => 'Add_Balance_custom']];
+    $chargeRows[] = [['text' => $textbotlang['users']['status']['backinfo'], 'callback_data' => 'account']];
+    $chargeKeyboard = json_encode(['inline_keyboard' => $chargeRows]);
+    $promptTpl = $textbotlang['users']['Balance']['quickChargePrompt'] ?? $textbotlang['users']['Balance']['enterAmount'];
+    Editmessagetext($from_id, $message_id, sprintf($promptTpl, $minbalance, $maxbalance), $chargeKeyboard, 'HTML');
+    step('home', $from_id);
+    update("user", 'Processing_value', $message_id, "id", $from_id);
+} elseif ($datain == "Add_Balance_custom") {
     $minbalance = number_format(json_decode(config_get('pay', "minbalance"), true)[$user['agent']]);
     $maxbalance = number_format(json_decode(config_get('pay', "maxbalance"), true)[$user['agent']]);
     $bakinfos = json_encode([
         'inline_keyboard' => [
             [
-                ['text' => $textbotlang['users']['status']['backinfo'], 'callback_data' => "account"],
+                ['text' => $textbotlang['users']['status']['backinfo'], 'callback_data' => "Add_Balance"],
             ]
         ]
     ]);
     Editmessagetext($from_id, $message_id, sprintf($textbotlang['users']['Balance']['enterAmount'], $minbalance, $maxbalance), $bakinfos, 'HTML');
     step('getprice', $from_id);
     update("user", 'Processing_value', $message_id, "id", $from_id);
+} elseif (preg_match('/^quick_charge_(\d+)$/', $datain, $qcMatch)) {
+    if ($setting['get_number'] == "onAuthenticationphone" && $user['number'] == "none") {
+        sendmessage($from_id, $textbotlang['users']['number']['confirming'], $request_contact, 'HTML');
+        step('get_number', $from_id);
+        return;
+    }
+    $amount = intval($qcMatch[1]);
+    $minbalance = intval(json_decode(config_get('pay', "minbalance"), true)[$user['agent']] ?? 0);
+    $maxbalance = intval(json_decode(config_get('pay', "maxbalance"), true)[$user['agent']] ?? 0);
+    if (($maxbalance > 0 && $amount > $maxbalance) || ($minbalance > 0 && $amount < $minbalance)) {
+        sendmessage($from_id, sprintf($textbotlang['users']['Balance']['amountRangeError'], number_format($minbalance), number_format($maxbalance)), null, 'HTML');
+        return;
+    }
+    if ($user['Balance'] < 0 && intval($setting['Debtsettlement']) == 1) {
+        $balancruser = abs($user['Balance']);
+        if ($amount < $balancruser) {
+            sendmessage($from_id, sprintf($textbotlang['users']['Balance']['debtRequired'], number_format($balancruser)), null, 'HTML');
+            return;
+        }
+    }
+    update("user", "Processing_value", (string) $amount, "id", $from_id);
+    deletemessage($from_id, $message_id);
+    sendmessage($from_id, $textbotlang['users']['Balance']['selectPayment'], $step_payment, 'HTML');
+    step('get_step_payment', $from_id);
 } elseif ($user['step'] == "getprice") {
     deletemessage($from_id, $user['Processing_value']);
     if (!ctype_digit((string) $text))

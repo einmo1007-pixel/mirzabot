@@ -21,6 +21,10 @@ function mirza_cron_jobs(): array
         ['job' => 'expireagent', 'schedule' => '*/30 * * * *', 'title' => 'انقضای اشتراک نمایندگان'],
         ['job' => 'backupbot', 'schedule' => '0 */1 * * *', 'title' => 'پشتیبان‌گیری ربات‌ساز'],
         ['job' => 'lottery', 'schedule' => '*/1 * * * *', 'title' => 'قرعه‌کشی و امتیازات'],
+        ['job' => 'logs_cleanup', 'schedule' => '0 */6 * * *', 'title' => 'پاکسازی لاگ‌های قدیمی'],
+        ['job' => 'discount_expire', 'schedule' => '*/30 * * * *', 'title' => 'حذف کدهای تخفیف منقضی'],
+        ['job' => 'pin_expire', 'schedule' => '*/5 * * * *', 'title' => 'برداشتن پین پیام‌های منقضی'],
+        ['job' => 'public_log_drain', 'schedule' => '*/2 * * * *', 'title' => 'انتشار صف کانال اعتماد'],
     ];
 }
 

@@ -1619,6 +1619,11 @@ function DirectPayment($order_id, $image = 'images.jpg')
             ]
         ]);
         $text_report = sprintf($textbotlang['Admin']['reportgroup']['accountCreatedAfterPay'], $textonebuy, $Balance_id['id'], $Balance_id['username'], $username_ac, $get_invoice['Service_location'], $get_invoice['Service_time'], $get_invoice['name_product'], $get_invoice['Volume'], $balancebefore, $balanceformatsell, $get_invoice['id_invoice'], $Balance_id['agent'], $Balance_id['number'], $get_invoice['price_product'], $Payment_report['price'], $timejalali);
+        enqueueTrustChannelEvent('buy', [
+            'amount' => intval($Payment_report['price']),
+            'volume' => intval($get_invoice['Volume']),
+            'duration' => intval($get_invoice['Service_time']),
+        ]);
         if (($get_invoice['note'] ?? '') === 'DirectBuy') {
             $text_report .= "\n\n🔗 <i>" . ($textbotlang['Admin']['reportgroup']['viaDirectLink'] ?? 'ثبت‌شده با لینک مستقیم') . "</i>";
         }
@@ -1730,6 +1735,11 @@ function DirectPayment($order_id, $image = 'images.jpg')
         }
         $timejalali = jdate('Y/m/d H:i:s');
         $text_report = sprintf($textbotlang['Admin']['reportgroup']['renewedFn'], $Balance_id['id'], $Balance_id['username'], $usernamepanel, $nameloc['Service_location'], $prodcut['name_product'], $prodcut['Volume_constraint'], $prodcut['Service_time'], $priceproductformat, $balanceformatsell, $timejalali);
+        enqueueTrustChannelEvent('extend', [
+            'amount' => intval($Payment_report['price']),
+            'volume' => intval($prodcut['Volume_constraint']),
+            'duration' => intval($prodcut['Service_time']),
+        ]);
         if (strlen($setting['Channel_Report']) > 0) {
             telegram('sendmessage', [
                 'chat_id' => $setting['Channel_Report'],
@@ -1795,6 +1805,10 @@ function DirectPayment($order_id, $image = 'images.jpg')
         }
         update("invoice", "Status", "active", "id_invoice", $nameloc['id_invoice']);
         $text_report = sprintf($textbotlang['Admin']['reportgroup']['extraVolumeFn'], $Balance_id['id'], $volumes, $Payment_report['price'], $usernamepanel, $Balance_id['Balance']);
+        enqueueTrustChannelEvent('extra_volume', [
+            'amount' => intval($Payment_report['price']),
+            'volume' => intval($volumes),
+        ]);
         if (strlen($setting['Channel_Report']) > 0) {
             telegram('sendmessage', [
                 'chat_id' => $setting['Channel_Report'],
@@ -1852,6 +1866,10 @@ function DirectPayment($order_id, $image = 'images.jpg')
         }
         update("invoice", "Status", "active", "id_invoice", $nameloc['id_invoice']);
         $text_report = sprintf($textbotlang['Admin']['reportgroup']['extraTimeFn'], $Balance_id['id'], $volumes, $Payment_report['price'], $usernamepanel);
+        enqueueTrustChannelEvent('extra_time', [
+            'amount' => intval($Payment_report['price']),
+            'duration' => intval($volumes),
+        ]);
         if (strlen($setting['Channel_Report']) > 0) {
             telegram('sendmessage', [
                 'chat_id' => $setting['Channel_Report'],
@@ -1861,7 +1879,8 @@ function DirectPayment($order_id, $image = 'images.jpg')
             ]);
         }
     } else {
-        addBalance($Payment_report['id_user'], intval($Payment_report['price']));
+        $rawTopupAmount = intval($Payment_report['price']);
+        addBalance($Payment_report['id_user'], $rawTopupAmount);
         update("payment_report", "payment_Status", "paid", "id_order", $Payment_report['id_order']);
         $Payment_report['price'] = number_format($Payment_report['price'], 0);
         $format_price_cart = $Payment_report['price'];
@@ -1872,6 +1891,9 @@ function DirectPayment($order_id, $image = 'images.jpg')
             }
         }
         sendmessage($Payment_report['id_user'], sprintf($textbotlang['users']['Balance']['chargedThanks'], $Payment_report['price'], $Payment_report['id_order']), null, 'HTML');
+        enqueueTrustChannelEvent('topup', [
+            'amount' => $rawTopupAmount,
+        ]);
     }
 }
 function checkConnection($address, $port)
@@ -2093,11 +2115,12 @@ function isClientIpInRange($clientIp, $lowerBound, $upperBound)
     return strcmp($clientPacked, $lowerPacked) >= 0 && strcmp($clientPacked, $upperPacked) <= 0;
 }
 
+require_once __DIR__ . '/lib/WebhookAuth.php';
+require_once __DIR__ . '/lib/ApiCredential.php';
+
 function webhookSecretMatches($secret)
 {
-    $received = $_GET['secret'] ?? '';
-
-    return is_string($received) && $received !== '' && hash_equals($secret, $received);
+    return MirzaWebhookAuth::valid((string) $secret);
 }
 
 function ensureWebhookSecret()
@@ -2119,6 +2142,7 @@ function ensureWebhookSecret()
 
     telegram('setWebhook', [
         'url' => "https://$domainhosts/index.php?secret=$secret",
+        'secret_token' => $secret,
     ]);
 
     return ['secret' => $secret, 'created' => true];
@@ -2130,7 +2154,87 @@ function setAgentWebhook($token, $id_user, $username, $secret)
 
     return telegram('setWebhook', [
         'url' => "https://$domainhosts/vpnbot/{$id_user}{$username}/index.php?secret=$secret",
+        'secret_token' => $secret,
     ], $token);
+}
+
+function quickWalletAmounts(): array
+{
+    $default = [50000, 75000, 100000, 150000, 200000, 250000, 500000, 1000000];
+    $raw = (string) config_get('pay', 'randomwallet_amounts', '');
+    $decoded = $raw !== '' ? json_decode($raw, true) : null;
+    if (!is_array($decoded) || count($decoded) === 0) {
+        return $default;
+    }
+    $amounts = array_values(array_filter(array_map('intval', $decoded), static function ($v) {
+        return $v > 0;
+    }));
+    return count($amounts) > 0 ? array_slice($amounts, 0, 8) : $default;
+}
+
+function enqueueTrustChannelEvent(string $type, array $payload): bool
+{
+    $channel = trim((string) (config_all('setting')['trust_channel'] ?? ''));
+    if ($channel === '') {
+        return false;
+    }
+    $dir = __DIR__ . '/storage/private';
+    if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
+        return false;
+    }
+    $safe = [
+        'type' => preg_replace('/[^a-z0-9_]/i', '', $type),
+        'amount' => max(0, intval($payload['amount'] ?? 0)),
+        'volume' => max(0, intval($payload['volume'] ?? 0)),
+        'duration' => max(0, intval($payload['duration'] ?? 0)),
+        'ts' => time(),
+    ];
+    $line = json_encode($safe, JSON_UNESCAPED_UNICODE);
+    if ($line === false) {
+        return false;
+    }
+    return @file_put_contents($dir . '/public_log_queue.jsonl', $line . "\n", FILE_APPEND | LOCK_EX) !== false;
+}
+
+function scheduleMessageUnpin($chatId, $messageId, int $unpinAt): bool
+{
+    $chatId = trim((string) $chatId);
+    $messageId = intval($messageId);
+    if ($chatId === '' || $messageId <= 0 || $unpinAt <= 0) {
+        return false;
+    }
+    $dir = __DIR__ . '/storage/private';
+    if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
+        return false;
+    }
+    $file = $dir . '/scheduled_unpins.json';
+    $fh = @fopen($file, 'c+');
+    if ($fh === false) {
+        return false;
+    }
+    try {
+        if (!flock($fh, LOCK_EX)) {
+            return false;
+        }
+        $raw = stream_get_contents($fh);
+        $items = is_string($raw) && trim($raw) !== '' ? json_decode($raw, true) : [];
+        if (!is_array($items)) {
+            $items = [];
+        }
+        $items[] = [
+            'chat_id' => $chatId,
+            'message_id' => $messageId,
+            'unpin_at' => $unpinAt,
+        ];
+        ftruncate($fh, 0);
+        rewind($fh);
+        fwrite($fh, json_encode($items, JSON_UNESCAPED_UNICODE));
+        fflush($fh);
+        flock($fh, LOCK_UN);
+        return true;
+    } finally {
+        fclose($fh);
+    }
 }
 
 function ensureAgentWebhookSecret($bot)
