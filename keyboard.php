@@ -1118,6 +1118,9 @@ if ($setting['statussupportpv'] == "onpvsupport") {
                 ['text' => $textbotlang['keyboard']['sendMessageToSupport'], 'callback_data' => "support"],
             ],
             [
+                ['text' => '📋 تیکت‌های من', 'callback_data' => "supporttickets"],
+            ],
+            [
                 ['text' => $textbotlang['keyboard']['backToMainMenu'], 'callback_data' => "backuser"]
             ],
 
@@ -1268,6 +1271,7 @@ $abangatewaykeyboard = json_encode([
 ]);
 $supportcenter = json_encode([
     'keyboard' => [
+        [['text' => $textbotlang['keyboard']['adminTicketsBtn'] ?? '🎫 مدیریت تیکت‌ها']],
         [['text' => $textbotlang['keyboard']['setSupportId']]],
         [['text' => $textbotlang['keyboard']['addDepartment']], ['text' => $textbotlang['keyboard']['deleteDepartment']]],
         [['text' => $textbotlang['Admin']['backAdminBtn']], ['text' => $textbotlang['Admin']['backMenuBtn']]]

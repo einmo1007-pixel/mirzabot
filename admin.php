@@ -67,7 +67,8 @@ $backmenu_register(["variza_api_token", "variza_webhook_secret"], $keyboardvariz
 $backmenu_register([
     "addchannelid", "limit_usertest_allusers", "getimagebackgroundqr", "getpricereqagent",
     "getcronvolumere", "on_hold_day", "getdaycron", "getvolumewarn", "getdaywarn", "getlowbalancealert", "getsessiontimeout",
-    "get_trust_channel", "get_quick_charge_amounts"
+    "get_trust_channel", "get_quick_charge_amounts",
+    "admtk_reply_wait", "admtk_search_wait", "admtk_new_uid", "admtk_new_subject", "admtk_new_body"
 ], $setting_panel);
 $gatewayNumberSettings = [];
 $gatewayTutorialSettings = [];
@@ -1368,6 +1369,321 @@ elseif ($datain == "systemsms") {
     sendmessage($from_id, $textbotlang['users']['selectoption'], $setting_panel, 'HTML');
 } elseif ($text == $textbotlang['keyboard']['supportSection'] && $adminrulecheck['rule'] == "administrator") {
     sendmessage($from_id, $textbotlang['users']['selectoption'], $supportcenter, 'HTML');
+} elseif (
+    (
+        $text == ($textbotlang['keyboard']['adminTicketsBtn'] ?? '🎫 مدیریت تیکت‌ها')
+        || preg_match('/^admtk_list_(open|Pending|Answered|close|all)_(\d+)$/', $datain, $admTkListMatch)
+    )
+    && in_array($adminrulecheck['rule'] ?? '', ['administrator', 'support'], true)
+) {
+    $filter = isset($admTkListMatch[1]) ? $admTkListMatch[1] : 'open';
+    $page = isset($admTkListMatch[2]) ? max(1, intval($admTkListMatch[2])) : 1;
+    $counts = MirzaTicketService::countsByFilter($pdo);
+    $listing = MirzaTicketService::listForAdmin($pdo, $filter, $page, 8);
+    $filterLabels = [
+        'open' => "🟢 باز ({$counts['open']})",
+        'Pending' => "⏳ بررسی ({$counts['Pending']})",
+        'Answered' => "✅ پاسخ‌داده ({$counts['Answered']})",
+        'close' => "🔒 بسته ({$counts['close']})",
+        'all' => "📋 همه ({$counts['all']})",
+    ];
+    $kbRows = [];
+    $fRow1 = [];
+    $fRow2 = [];
+    $idx = 0;
+    foreach ($filterLabels as $fKey => $fLabel) {
+        $label = $fKey === $filter ? "• {$fLabel}" : $fLabel;
+        $btn = ['text' => $label, 'callback_data' => "admtk_list_{$fKey}_1"];
+        if ($idx < 3) {
+            $fRow1[] = $btn;
+        } else {
+            $fRow2[] = $btn;
+        }
+        $idx++;
+    }
+    $kbRows[] = $fRow1;
+    $kbRows[] = $fRow2;
+    foreach ($listing['rows'] as $tkRow) {
+        $stIcon = match ((string) $tkRow['status']) {
+            'close' => '🔒',
+            'Answered' => '✅',
+            'Pending' => '⏳',
+            'Customerresponse' => '🔵',
+            default => '🟢',
+        };
+        $meta = MirzaTicketService::getMeta((string) $tkRow['Tracking']);
+        $title = $meta['subject'] !== '' ? $meta['subject'] : MirzaTicketService::snippet((string) $tkRow['text'], 20);
+        $kbRows[] = [[
+            'text' => "{$stIcon} #{$tkRow['Tracking']} | {$tkRow['iduser']} | {$title}",
+            'callback_data' => 'admtkview_' . $tkRow['Tracking'],
+        ]];
+    }
+    if ($listing['pages'] > 1) {
+        $nav = [];
+        if ($listing['page'] > 1) {
+            $nav[] = ['text' => '◀️ قبلی', 'callback_data' => "admtk_list_{$filter}_" . ($listing['page'] - 1)];
+        }
+        $nav[] = ['text' => "{$listing['page']} / {$listing['pages']}", 'callback_data' => 'tknoop'];
+        if ($listing['page'] < $listing['pages']) {
+            $nav[] = ['text' => 'بعدی ▶️', 'callback_data' => "admtk_list_{$filter}_" . ($listing['page'] + 1)];
+        }
+        $kbRows[] = $nav;
+    }
+    $kbRows[] = [
+        ['text' => '🔍 جستجو', 'callback_data' => 'admtk_search'],
+        ['text' => '➕ تیکت جدید به کاربر', 'callback_data' => 'admtk_new'],
+    ];
+    $kbText = "🎫 <b>مدیریت تیکت‌ها</b>\n\n🟢 باز: {$counts['open']} | ⏳ در حال بررسی: {$counts['Pending']}\n✅ پاسخ داده‌شده: {$counts['Answered']} | 🔒 بسته: {$counts['close']} | کل: {$counts['all']}\n\nبرای مشاهده، پاسخ یا تغییر وضعیت روی تیکت مورد نظر بزنید 👇";
+    $kbJson = json_encode(['inline_keyboard' => $kbRows], JSON_UNESCAPED_UNICODE);
+    if (isset($admTkListMatch[1]) && intval($message_id) > 0) {
+        Editmessagetext($from_id, $message_id, $kbText, $kbJson, 'HTML');
+    } else {
+        sendmessage($from_id, $kbText, $kbJson, 'HTML');
+    }
+} elseif (preg_match('/^admtkview_([A-Za-z0-9_-]+)$/', $datain, $dataget) && in_array($adminrulecheck['rule'] ?? '', ['administrator', 'support'], true)) {
+    $tracking = MirzaTicketService::cleanTracking($dataget[1]);
+    $head = MirzaTicketService::findThreadHead($pdo, $tracking);
+    if (!$head) {
+        if ($callback_query_id) {
+            telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id, 'text' => 'تیکت یافت نشد.', 'show_alert' => true]);
+        }
+        return;
+    }
+    $rows = MirzaTicketService::getThread($pdo, $tracking);
+    $latestStatus = (string) ($rows[count($rows) - 1]['status'] ?? 'Unseen');
+    $meta = MirzaTicketService::getMeta($tracking);
+    $msgText = MirzaTicketService::formatThread($pdo, $tracking, true);
+    $msgKb = MirzaTicketService::adminTicketKeyboard($tracking, $latestStatus, (string) $head['iduser'], count($meta['media']));
+    if (intval($message_id) > 0) {
+        Editmessagetext($from_id, $message_id, $msgText, $msgKb, 'HTML');
+    } else {
+        sendmessage($from_id, $msgText, $msgKb, 'HTML');
+    }
+} elseif (preg_match('/^admtkreply_([A-Za-z0-9_-]+)$/', $datain, $dataget) && in_array($adminrulecheck['rule'] ?? '', ['administrator', 'support'], true)) {
+    $tracking = MirzaTicketService::cleanTracking($dataget[1]);
+    $head = MirzaTicketService::findThreadHead($pdo, $tracking);
+    if (!$head) {
+        sendmessage($from_id, '⚠️ تیکت مورد نظر پیدا نشد.', null, 'HTML');
+        return;
+    }
+    update("user", "Processing_value", $tracking, "id", $from_id);
+    step('admtk_reply_wait', $from_id);
+    sendmessage($from_id, "✍️ پاسخ خود را برای تیکت <code>#{$tracking}</code> ارسال کنید (متن، عکس یا ویدیو):", $backadmin, 'HTML');
+} elseif ($user['step'] == 'admtk_reply_wait' && ($text || $photo || $video) && in_array($adminrulecheck['rule'] ?? '', ['administrator', 'support'], true)) {
+    $tracking = MirzaTicketService::cleanTracking((string) $user['Processing_value']);
+    $mediaItems = [];
+    if ($photo) {
+        $mediaItems[] = ['type' => 'photo', 'file_id' => $photoid];
+    }
+    if ($video) {
+        $mediaItems[] = ['type' => 'video', 'file_id' => $videoid];
+    }
+    $replyText = $text ?? ($caption ?? 'پاسخ پشتیبانی');
+    $head = MirzaTicketService::addReply($pdo, $tracking, 'admin', (string) $replyText, $mediaItems);
+    step('home', $from_id);
+    if (!$head) {
+        sendmessage($from_id, '⚠️ تیکت مورد نظر پیدا نشد.', $supportcenter, 'HTML');
+        return;
+    }
+    $userMsg = "📩 <b>پاسخ پشتیبانی — تیکت #{$tracking}</b>\n\n" . htmlspecialchars((string) $replyText, ENT_QUOTES, 'UTF-8');
+    $userKb = json_encode([
+        'inline_keyboard' => [
+            [
+                ['text' => '✍️ پاسخ به تیکت', 'callback_data' => "tkreply_{$tracking}"],
+                ['text' => '👁 مشاهده تیکت', 'callback_data' => "tkopen_{$tracking}"],
+            ],
+        ]
+    ], JSON_UNESCAPED_UNICODE);
+    if ($photo) {
+        sendphoto($head['iduser'], $photoid, $userMsg, $userKb, 'HTML');
+    } elseif ($video) {
+        sendvideo($head['iduser'], $videoid, $userMsg, $userKb, 'HTML');
+    } else {
+        sendmessage($head['iduser'], $userMsg, $userKb, 'HTML');
+    }
+    $doneKb = json_encode([
+        'inline_keyboard' => [
+            [
+                ['text' => '👁 مشاهده تیکت', 'callback_data' => "admtkview_{$tracking}"],
+                ['text' => '🔒 بستن تیکت', 'callback_data' => "admtktoggle_{$tracking}"],
+            ],
+            [
+                ['text' => '📋 لیست تیکت‌ها', 'callback_data' => 'admtk_list_open_1'],
+            ],
+        ]
+    ], JSON_UNESCAPED_UNICODE);
+    sendmessage($from_id, "✅ پاسخ در تیکت <code>#{$tracking}</code> ثبت و برای کاربر ارسال شد.", $doneKb, 'HTML');
+} elseif (preg_match('/^admtktoggle_([A-Za-z0-9_-]+)$/', $datain, $dataget) && in_array($adminrulecheck['rule'] ?? '', ['administrator', 'support'], true)) {
+    $tracking = MirzaTicketService::cleanTracking($dataget[1]);
+    $head = MirzaTicketService::findThreadHead($pdo, $tracking);
+    if (!$head) {
+        return;
+    }
+    $rows = MirzaTicketService::getThread($pdo, $tracking);
+    $latestStatus = (string) ($rows[count($rows) - 1]['status'] ?? 'Unseen');
+    $newStatus = MirzaTicketService::isClosed($latestStatus) ? 'Unseen' : 'close';
+    MirzaTicketService::setStatus($pdo, $tracking, $newStatus);
+    $userNotice = $newStatus === 'close'
+        ? "🔒 تیکت <code>#{$tracking}</code> توسط پشتیبانی بسته شد."
+        : "🔓 تیکت <code>#{$tracking}</code> مجدداً توسط پشتیبانی باز شد.";
+    sendmessage($head['iduser'], $userNotice, json_encode(['inline_keyboard' => [[['text' => '👁 مشاهده تیکت', 'callback_data' => "tkopen_{$tracking}"]]]]), 'HTML');
+    $meta = MirzaTicketService::getMeta($tracking);
+    Editmessagetext($from_id, $message_id, MirzaTicketService::formatThread($pdo, $tracking, true), MirzaTicketService::adminTicketKeyboard($tracking, $newStatus, (string) $head['iduser'], count($meta['media'])), 'HTML');
+    if ($callback_query_id) {
+        telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id, 'text' => $newStatus === 'close' ? 'تیکت بسته شد.' : 'تیکت باز شد.']);
+    }
+} elseif (preg_match('/^admtkstatusmenu_([A-Za-z0-9_-]+)$/', $datain, $dataget) && in_array($adminrulecheck['rule'] ?? '', ['administrator', 'support'], true)) {
+    $tracking = MirzaTicketService::cleanTracking($dataget[1]);
+    $stRows = [];
+    foreach (MirzaTicketService::STATUS_LABELS as $stKey => $stLabel) {
+        $stRows[] = [['text' => $stLabel, 'callback_data' => "admtksetst_{$tracking}_{$stKey}"]];
+    }
+    $stRows[] = [['text' => '↪️ بازگشت', 'callback_data' => "admtkview_{$tracking}"]];
+    Editmessagetext($from_id, $message_id, "🔄 وضعیت جدید تیکت <code>#{$tracking}</code> را انتخاب کنید:", json_encode(['inline_keyboard' => $stRows], JSON_UNESCAPED_UNICODE), 'HTML');
+} elseif (preg_match('/^admtksetst_([A-Za-z0-9_-]+)_(Unseen|Customerresponse|Pending|Answered|close)$/', $datain, $dataget) && in_array($adminrulecheck['rule'] ?? '', ['administrator', 'support'], true)) {
+    $tracking = MirzaTicketService::cleanTracking($dataget[1]);
+    $newStatus = $dataget[2];
+    $head = MirzaTicketService::findThreadHead($pdo, $tracking);
+    if (!$head) {
+        return;
+    }
+    MirzaTicketService::setStatus($pdo, $tracking, $newStatus);
+    $meta = MirzaTicketService::getMeta($tracking);
+    Editmessagetext($from_id, $message_id, MirzaTicketService::formatThread($pdo, $tracking, true), MirzaTicketService::adminTicketKeyboard($tracking, $newStatus, (string) $head['iduser'], count($meta['media'])), 'HTML');
+    if ($callback_query_id) {
+        telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id, 'text' => 'وضعیت ذخیره شد: ' . MirzaTicketService::statusLabel($newStatus)]);
+    }
+} elseif (preg_match('/^admtkmedia_([A-Za-z0-9_-]+)$/', $datain, $dataget) && in_array($adminrulecheck['rule'] ?? '', ['administrator', 'support'], true)) {
+    $tracking = MirzaTicketService::cleanTracking($dataget[1]);
+    $meta = MirzaTicketService::getMeta($tracking);
+    if (count($meta['media']) === 0) {
+        if ($callback_query_id) {
+            telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id, 'text' => 'پیوستی وجود ندارد.']);
+        }
+        return;
+    }
+    foreach ($meta['media'] as $mItem) {
+        if (($mItem['type'] ?? '') === 'video') {
+            sendvideo($from_id, $mItem['file_id'], "📎 پیوست تیکت #{$tracking}");
+        } else {
+            sendphoto($from_id, $mItem['file_id'], "📎 پیوست تیکت #{$tracking}");
+        }
+    }
+} elseif (preg_match('/^admtkreact_([A-Za-z0-9_-]+)_([0-3])$/', $datain, $dataget) && in_array($adminrulecheck['rule'] ?? '', ['administrator', 'support'], true)) {
+    $tracking = MirzaTicketService::cleanTracking($dataget[1]);
+    $emoji = MirzaTicketService::REACTIONS[intval($dataget[2])] ?? '';
+    $head = MirzaTicketService::findThreadHead($pdo, $tracking);
+    if (!$head || $emoji === '') {
+        return;
+    }
+    MirzaTicketService::toggleReaction($tracking, $emoji);
+    $rows = MirzaTicketService::getThread($pdo, $tracking);
+    $latestStatus = (string) ($rows[count($rows) - 1]['status'] ?? 'Unseen');
+    $meta = MirzaTicketService::getMeta($tracking);
+    Editmessagetext($from_id, $message_id, MirzaTicketService::formatThread($pdo, $tracking, true), MirzaTicketService::adminTicketKeyboard($tracking, $latestStatus, (string) $head['iduser'], count($meta['media'])), 'HTML');
+    if ($callback_query_id) {
+        telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id, 'text' => "واکنش {$emoji} ثبت شد."]);
+    }
+} elseif (preg_match('/^admtkdel_([A-Za-z0-9_-]+)$/', $datain, $dataget) && in_array($adminrulecheck['rule'] ?? '', ['administrator', 'support'], true)) {
+    $tracking = MirzaTicketService::cleanTracking($dataget[1]);
+    $confirmKb = json_encode([
+        'inline_keyboard' => [
+            [
+                ['text' => '🗑 بله، حذف شود', 'callback_data' => "admtkdelok_{$tracking}"],
+                ['text' => '↪️ انصراف', 'callback_data' => "admtkview_{$tracking}"],
+            ],
+        ]
+    ], JSON_UNESCAPED_UNICODE);
+    Editmessagetext($from_id, $message_id, "⚠️ آیا از حذف کامل تیکت <code>#{$tracking}</code> اطمینان دارید؟", $confirmKb, 'HTML');
+} elseif (preg_match('/^admtkdelok_([A-Za-z0-9_-]+)$/', $datain, $dataget) && in_array($adminrulecheck['rule'] ?? '', ['administrator', 'support'], true)) {
+    $tracking = MirzaTicketService::cleanTracking($dataget[1]);
+    MirzaTicketService::deleteThread($pdo, $tracking);
+    Editmessagetext($from_id, $message_id, "✅ تیکت <code>#{$tracking}</code> به طور کامل حذف شد.", json_encode(['inline_keyboard' => [[['text' => '📋 لیست تیکت‌ها', 'callback_data' => 'admtk_list_open_1']]]]), 'HTML');
+} elseif ($datain == 'admtk_search' && in_array($adminrulecheck['rule'] ?? '', ['administrator', 'support'], true)) {
+    step('admtk_search_wait', $from_id);
+    sendmessage($from_id, '🔍 کد پیگیری، آیدی عددی کاربر، دپارتمان یا بخشی از متن تیکت را ارسال کنید:', $backadmin, 'HTML');
+} elseif ($user['step'] == 'admtk_search_wait' && $text && in_array($adminrulecheck['rule'] ?? '', ['administrator', 'support'], true)) {
+    $listing = MirzaTicketService::listForAdmin($pdo, 'all', 1, 15, trim((string) $text));
+    step('home', $from_id);
+    if ($listing['total'] === 0) {
+        sendmessage($from_id, '⚠️ هیچ تیکتی با این عبارت پیدا نشد.', json_encode(['inline_keyboard' => [[['text' => '📋 لیست تیکت‌ها', 'callback_data' => 'admtk_list_open_1']]]]), 'HTML');
+        return;
+    }
+    $sRows = [];
+    foreach ($listing['rows'] as $tkRow) {
+        $meta = MirzaTicketService::getMeta((string) $tkRow['Tracking']);
+        $title = $meta['subject'] !== '' ? $meta['subject'] : MirzaTicketService::snippet((string) $tkRow['text'], 20);
+        $sRows[] = [['text' => "#{$tkRow['Tracking']} | {$tkRow['iduser']} | {$title}", 'callback_data' => 'admtkview_' . $tkRow['Tracking']]];
+    }
+    $sRows[] = [['text' => '📋 لیست تیکت‌ها', 'callback_data' => 'admtk_list_open_1']];
+    sendmessage($from_id, "🔍 <b>نتایج جستجو</b> ({$listing['total']} مورد):", json_encode(['inline_keyboard' => $sRows], JSON_UNESCAPED_UNICODE), 'HTML');
+} elseif ($datain == 'admtk_new' && in_array($adminrulecheck['rule'] ?? '', ['administrator', 'support'], true)) {
+    step('admtk_new_uid', $from_id);
+    sendmessage($from_id, '👤 شناسه عددی کاربر مقصد را ارسال کنید:', $backadmin, 'HTML');
+} elseif ($user['step'] == 'admtk_new_uid' && $text && in_array($adminrulecheck['rule'] ?? '', ['administrator', 'support'], true)) {
+    if (!ctype_digit(trim((string) $text))) {
+        sendmessage($from_id, '⚠️ فقط شناسه عددی معتبر ارسال کنید.', $backadmin, 'HTML');
+        return;
+    }
+    $targetUser = select('user', '*', 'id', trim((string) $text), 'select');
+    if (!is_array($targetUser)) {
+        sendmessage($from_id, '⚠️ کاربری با این شناسه یافت نشد.', $backadmin, 'HTML');
+        return;
+    }
+    update('user', 'Processing_value', json_encode(['iduser' => trim((string) $text)], JSON_UNESCAPED_UNICODE), 'id', $from_id);
+    step('admtk_new_subject', $from_id);
+    sendmessage($from_id, '📌 موضوع تیکت را وارد کنید:', $backadmin, 'HTML');
+} elseif ($user['step'] == 'admtk_new_subject' && $text && in_array($adminrulecheck['rule'] ?? '', ['administrator', 'support'], true)) {
+    $draft = json_decode((string) $user['Processing_value'], true);
+    if (!is_array($draft)) {
+        $draft = [];
+    }
+    $draft['subject'] = function_exists('mb_substr') ? mb_substr(trim((string) $text), 0, 120, 'UTF-8') : substr(trim((string) $text), 0, 120);
+    update('user', 'Processing_value', json_encode($draft, JSON_UNESCAPED_UNICODE), 'id', $from_id);
+    step('admtk_new_body', $from_id);
+    sendmessage($from_id, '✍️ متن پیام (یا عکس/ویدیو با کپشن) را برای کاربر ارسال کنید:', $backadmin, 'HTML');
+} elseif ($user['step'] == 'admtk_new_body' && ($text || $photo || $video) && in_array($adminrulecheck['rule'] ?? '', ['administrator', 'support'], true)) {
+    $draft = json_decode((string) $user['Processing_value'], true);
+    if (!is_array($draft) || empty($draft['iduser'])) {
+        step('home', $from_id);
+        return;
+    }
+    $mediaItems = [];
+    if ($photo) {
+        $mediaItems[] = ['type' => 'photo', 'file_id' => $photoid];
+    }
+    if ($video) {
+        $mediaItems[] = ['type' => 'video', 'file_id' => $videoid];
+    }
+    $bodyText = $text ?? ($caption ?? 'پیام پشتیبانی');
+    $tracking = MirzaTicketService::create($pdo, [
+        'idsupport' => $from_id,
+        'iduser' => $draft['iduser'],
+        'name_departman' => 'پشتیبانی',
+        'text' => '',
+        'result' => (string) $bodyText,
+        'subject' => (string) ($draft['subject'] ?? ''),
+        'media' => $mediaItems,
+        'status' => 'Answered',
+    ]);
+    $userMsg = "📩 <b>تیکت جدید از پشتیبانی — #{$tracking}</b>\n📌 موضوع: " . htmlspecialchars((string) ($draft['subject'] ?? 'بدون موضوع'), ENT_QUOTES, 'UTF-8') . "\n\n" . htmlspecialchars((string) $bodyText, ENT_QUOTES, 'UTF-8');
+    $userKb = json_encode([
+        'inline_keyboard' => [
+            [
+                ['text' => '✍️ پاسخ به تیکت', 'callback_data' => "tkreply_{$tracking}"],
+                ['text' => '👁 مشاهده تیکت', 'callback_data' => "tkopen_{$tracking}"],
+            ],
+        ]
+    ], JSON_UNESCAPED_UNICODE);
+    if ($photo) {
+        sendphoto($draft['iduser'], $photoid, $userMsg, $userKb, 'HTML');
+    } elseif ($video) {
+        sendvideo($draft['iduser'], $videoid, $userMsg, $userKb, 'HTML');
+    } else {
+        sendmessage($draft['iduser'], $userMsg, $userKb, 'HTML');
+    }
+    step('home', $from_id);
+    sendmessage($from_id, "✅ تیکت <code>#{$tracking}</code> برای کاربر <code>{$draft['iduser']}</code> ثبت و ارسال شد.", json_encode(['inline_keyboard' => [[['text' => '👁 مشاهده تیکت', 'callback_data' => "admtkview_{$tracking}"]]]]), 'HTML');
 } elseif (preg_match('/Confirm_pay_(\w+)/', $datain, $dataget) && ($adminrulecheck['rule'] == "administrator" || $adminrulecheck['rule'] == "Seller")) {
     $order_id = $dataget[1];
     $Payment_report = select("payment_report", "*", "id_order", $order_id, "select");

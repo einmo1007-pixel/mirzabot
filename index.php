@@ -3385,118 +3385,327 @@ $date = time();
     }
 } elseif ($datain == "support") {
     Editmessagetext($from_id, $message_id, $textbotlang['users']['support']['selectDepartment'], $list_departman, 'HTML');
-} elseif (preg_match('/^departman_(.*)/', $datain, $dataget)) {
-    $iddeparteman = $dataget[1];
-    savedata("clear", "iddeparteman", $iddeparteman);
-    deletemessage($from_id, $message_id);
-    sendmessage($from_id, $textbotlang['users']['support']['sendMessage'], $backuser, 'HTML');
-    step("gettextticket", $from_id);
-} elseif ($user['step'] == "gettextticket" && ($text || $photo || $video)) {
-    $userdata = json_decode($user['Processing_value'], true);
-    $departeman = select("departman", "*", "id", $userdata['iddeparteman'], "select");
-    $time = date('Y/m/d H:i:s');
-    $timejalali = jdate('Y/m/d H:i:s');
-    $randomString = bin2hex(random_bytes(4));
-    $db_text = $text ?? ($caption ?? ($textbotlang['common']['labels']['mediaMessage'] ?? 'Media'));
-    $stmt = $pdo->prepare("INSERT IGNORE INTO support_message (Tracking,idsupport,iduser,name_departman,text,time,status) VALUES (:Tracking,:idsupport,:iduser,:name_departman,:text,:time,:status)");
-    $status = "Unseen";
-    $stmt->bindParam(':Tracking', $randomString);
-    $stmt->bindParam(':idsupport', $departeman['idsupport']);
-    $stmt->bindParam(':iduser', $from_id);
-    $stmt->bindParam(':name_departman', $departeman['name_departman']);
-    $stmt->bindParam(':text', $db_text, PDO::PARAM_STR);
-    $stmt->bindParam(':time', $time);
-    $stmt->bindParam(':status', $status);
-    $stmt->execute();
-    if ($photo) {
-        sendphoto($departeman['idsupport'], $photoid, null);
+} elseif ($datain == "supporttickets" || preg_match('/^tkpage_(\d+)$/', $datain, $tkPgMatch)) {
+    $tkPage = isset($tkPgMatch[1]) ? max(1, intval($tkPgMatch[1])) : 1;
+    $listing = MirzaTicketService::listByUser($pdo, (string) $from_id, $tkPage, 8);
+    $tkRows = [];
+    foreach ($listing['rows'] as $tkRow) {
+        $stIcon = match ((string) $tkRow['status']) {
+            'close' => '🔒',
+            'Answered' => '✅',
+            'Pending' => '⏳',
+            'Customerresponse' => '🔵',
+            default => '🟢',
+        };
+        $meta = MirzaTicketService::getMeta((string) $tkRow['Tracking']);
+        $title = $meta['subject'] !== '' ? $meta['subject'] : MirzaTicketService::snippet((string) $tkRow['text'], 22);
+        $tkRows[] = [[
+            'text' => "{$stIcon} {$title} | #{$tkRow['Tracking']}",
+            'callback_data' => 'tkopen_' . $tkRow['Tracking'],
+        ]];
     }
-    if ($video) {
-        sendvideo($departeman['idsupport'], $videoid, null);
+    if ($listing['pages'] > 1) {
+        $nav = [];
+        if ($listing['page'] > 1) {
+            $nav[] = ['text' => '◀️ قبلی', 'callback_data' => 'tkpage_' . ($listing['page'] - 1)];
+        }
+        $nav[] = ['text' => "{$listing['page']} / {$listing['pages']}", 'callback_data' => 'tknoop'];
+        if ($listing['page'] < $listing['pages']) {
+            $nav[] = ['text' => 'بعدی ▶️', 'callback_data' => 'tkpage_' . ($listing['page'] + 1)];
+        }
+        $tkRows[] = $nav;
     }
-    $textsuppoer = sprintf($textbotlang['Admin']['reportgroup']['supportMessage'], $from_id, $from_id, $timejalali, $username, $departeman['name_departman'], $text, $caption);
-    $Response = json_encode([
-        'inline_keyboard' => [
-            [
-                ['text' => $textbotlang['users']['support']['answermessage'], 'callback_data' => 'Responsesupport_' . $randomString],
-            ],
-        ]
-    ]);
-    sendmessage($departeman['idsupport'], $textsuppoer, $Response, 'HTML');
-    sendmessage($from_id, $textbotlang['users']['support']['sentForReview'], $keyboard, 'HTML');
+    $tkRows[] = [['text' => '➕ ثبت تیکت جدید', 'callback_data' => 'support']];
+    $tkRows[] = [['text' => '↪️ بازگشت', 'callback_data' => 'supportbtns']];
+    $tkText = $listing['total'] > 0
+        ? "📋 <b>تیکت‌های من</b> ({$listing['total']} تیکت)\n\nبرای مشاهده گفتگو و پاسخ، روی تیکت مورد نظر بزنید 👇"
+        : "📋 <b>تیکت‌های من</b>\n\nهنوز تیکتی ثبت نکرده‌اید. برای شروع، دکمه زیر را بزنید 👇";
+    $tkKb = json_encode(['inline_keyboard' => $tkRows], JSON_UNESCAPED_UNICODE);
+    if (!empty($datain) && intval($message_id) > 0) {
+        Editmessagetext($from_id, $message_id, $tkText, $tkKb, 'HTML');
+    } else {
+        sendmessage($from_id, $tkText, $tkKb, 'HTML');
+    }
+} elseif ($datain == "tknoop") {
+    if ($callback_query_id) {
+        telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id]);
+    }
+} elseif ($datain == "tk_cancel") {
+    update("user", "Processing_value", "0", "id", $from_id);
     step("home", $from_id);
-    step("home", $departeman['idsupport']);
-} elseif (preg_match('/Responsesupport_(\w+)/', $datain, $dataget)) {
-    $idtraking = $dataget[1];
-    $trakingdetail = select("support_message", "*", "Tracking", $idtraking);
-    if ($trakingdetail['status'] == "Answered") {
-        sendmessage($from_id, $textbotlang['Admin']['messageBulk']['answeredByOther'], null, 'HTML');
+    $cancelKb = json_encode(['inline_keyboard' => [[['text' => '📋 تیکت‌های من', 'callback_data' => 'supporttickets']]]], JSON_UNESCAPED_UNICODE);
+    if (intval($message_id) > 0) {
+        Editmessagetext($from_id, $message_id, '❌ عملیات تیکت لغو شد.', $cancelKb, 'HTML');
+    } else {
+        sendmessage($from_id, '❌ عملیات تیکت لغو شد.', $keyboard, 'HTML');
+    }
+} elseif (preg_match('/^departman_(.*)$/', $datain, $dataget)) {
+    $iddeparteman = $dataget[1];
+    $tkDraft = json_encode(['iddeparteman' => $iddeparteman, 'subject' => '', 'media' => [], 'target' => 0], JSON_UNESCAPED_UNICODE);
+    update("user", "Processing_value", $tkDraft, "id", $from_id);
+    deletemessage($from_id, $message_id);
+    sendmessage($from_id, "📝 موضوع تیکت را وارد کنید (مثلاً: مشکل در اتصال یا پرداخت):\n\nحداکثر ۱۲۰ کاراکتر.", $backuser, 'HTML');
+    step("tk_subject", $from_id);
+} elseif ($user['step'] == "tk_subject") {
+    if (!$text) {
+        sendmessage($from_id, '⚠️ لطفاً موضوع تیکت را به صورت متن ارسال کنید.', $backuser, 'HTML');
         return;
     }
-    sendmessage($from_id, $textbotlang['users']['support']['sendMessageText'], $backuser, 'HTML');
-    update("user", "Processing_value", $idtraking, "id", $from_id);
-    step("getextsupport", $from_id);
-} elseif ($user['step'] == "getextsupport" && ($text || $photo || $video)) {
-    $trakingdetail = select("support_message", "*", "Tracking", $user['Processing_value']);
-    update("support_message", "status", "Answered", "Tracking", $user['Processing_value']);
-    $db_text = $text ?? ($caption ?? ($textbotlang['common']['labels']['adminReply'] ?? 'Admin reply'));
-    update("support_message", "result", $db_text, "Tracking", $user['Processing_value']);
-    $textSendAdminToUser = sprintf($textbotlang['users']['support']['messageFromAdmin'], ($text ?? $caption));
-    $Response = json_encode([
-        'inline_keyboard' => [
-            [
-                ['text' => $textbotlang['users']['support']['answermessage'], 'callback_data' => 'Responsesusera_' . $trakingdetail['Tracking']],
-            ],
-        ]
-    ]);
-    if ($photo) {
-        sendphoto($trakingdetail['iduser'], $photoid, $textSendAdminToUser, $Response, 'HTML');
-    } elseif ($video) {
-        sendvideo($trakingdetail['iduser'], $videoid, $textSendAdminToUser, $Response, 'HTML');
-    } else {
-        sendmessage($trakingdetail['iduser'], $textSendAdminToUser, $Response, 'HTML');
+    $draft = json_decode((string) $user['Processing_value'], true);
+    if (!is_array($draft)) {
+        $draft = [];
     }
-    sendmessage($from_id, $textbotlang['users']['support']['sentSuccess'], null, 'HTML');
-    step("home", $from_id);
-} elseif (preg_match('/Responsesusera_(\w+)/', $datain, $dataget)) {
-    $idtraking = $dataget[1];
-    sendmessage($from_id, $textbotlang['users']['support']['sendMessageText'], $backuser, 'HTML');
-    update("user", "Processing_value", $idtraking, "id", $from_id);
-    step("getextuserfors", $from_id);
-} elseif ($user['step'] == "getextuserfors" && ($text || $photo || $video)) {
-    $trakingdetail = select("support_message", "*", "Tracking", $user['Processing_value']);
-    step("home", $from_id);
-    $time = date('Y/m/d H:i:s');
-    $timejalali = jdate('Y/m/d H:i:s');
-    Editmessagetext($from_id, $message_id, $text_inline, json_encode(['inline_keyboard' => []]));
-    $randomString = bin2hex(random_bytes(4));
-    $db_text = $text ?? ($caption ?? ($textbotlang['common']['labels']['userMessage'] ?? 'User message'));
-    $stmt = $pdo->prepare("INSERT IGNORE INTO support_message (Tracking,idsupport,iduser,name_departman,text,time,status) VALUES (:Tracking,:idsupport,:iduser,:name_departman,:text,:time,:status)");
-    $status = "Customerresponse";
-    $stmt->bindParam(':Tracking', $randomString);
-    $stmt->bindParam(':idsupport', $trakingdetail['idsupport']);
-    $stmt->bindParam(':iduser', $trakingdetail['iduser']);
-    $stmt->bindParam(':name_departman', $trakingdetail['name_departman']);
-    $stmt->bindParam(':text', $db_text, PDO::PARAM_STR);
-    $stmt->bindParam(':time', $time);
-    $stmt->bindParam(':status', $status);
-    $stmt->execute();
-    $textsuppoer = sprintf($textbotlang['Admin']['reportgroup']['supportMessage2'], $from_id, $from_id, $timejalali, $username, $trakingdetail['name_departman'], $text);
-    $Response = json_encode([
+    $draft['subject'] = function_exists('mb_substr') ? mb_substr(trim((string) $text), 0, 120, 'UTF-8') : substr(trim((string) $text), 0, 120);
+    $draft['media'] = [];
+    $draft['target'] = 0;
+    update("user", "Processing_value", json_encode($draft, JSON_UNESCAPED_UNICODE), "id", $from_id);
+    $choiceKb = json_encode([
         'inline_keyboard' => [
             [
-                ['text' => $textbotlang['users']['support']['answermessage'], 'callback_data' => 'Responsesupport_' . $randomString],
+                ['text' => '📎 ارسال عکس/ویدیو', 'callback_data' => 'tk_with_media'],
+                ['text' => '✍️ فقط متن', 'callback_data' => 'tk_text_only'],
+            ],
+            [
+                ['text' => '❌ انصراف', 'callback_data' => 'tk_cancel'],
             ],
         ]
-    ]);
+    ], JSON_UNESCAPED_UNICODE);
+    sendmessage($from_id, '📎 آیا می‌خواهید همراه این تیکت عکس یا ویدیو ارسال کنید؟', $choiceKb, 'HTML');
+    step("tk_media_choice", $from_id);
+} elseif ($datain == "tk_text_only") {
+    $cancelKb = json_encode(['inline_keyboard' => [[['text' => '❌ انصراف', 'callback_data' => 'tk_cancel']]]], JSON_UNESCAPED_UNICODE);
+    Editmessagetext($from_id, $message_id, '✍️ متن پیام خود را بنویسید:', $cancelKb, 'HTML');
+    step("gettextticket", $from_id);
+} elseif ($datain == "tk_with_media") {
+    $countKb = json_encode([
+        'inline_keyboard' => [
+            [
+                ['text' => '۱', 'callback_data' => 'tk_cnt_1'],
+                ['text' => '۲', 'callback_data' => 'tk_cnt_2'],
+                ['text' => '۳', 'callback_data' => 'tk_cnt_3'],
+                ['text' => '۴', 'callback_data' => 'tk_cnt_4'],
+                ['text' => '۵', 'callback_data' => 'tk_cnt_5'],
+            ],
+            [
+                ['text' => '❌ انصراف', 'callback_data' => 'tk_cancel'],
+            ],
+        ]
+    ], JSON_UNESCAPED_UNICODE);
+    Editmessagetext($from_id, $message_id, '🔢 چند عکس یا ویدیو می‌خواهید ارسال کنید؟ (۱ تا ۵)', $countKb, 'HTML');
+    step("tk_media_count", $from_id);
+} elseif (preg_match('/^tk_cnt_([1-5])$/', $datain, $cntMatch)) {
+    $draft = json_decode((string) $user['Processing_value'], true);
+    if (!is_array($draft)) {
+        $draft = [];
+    }
+    $draft['target'] = intval($cntMatch[1]);
+    $draft['media'] = [];
+    update("user", "Processing_value", json_encode($draft, JSON_UNESCAPED_UNICODE), "id", $from_id);
+    $cancelKb = json_encode(['inline_keyboard' => [[['text' => '❌ انصراف', 'callback_data' => 'tk_cancel']]]], JSON_UNESCAPED_UNICODE);
+    Editmessagetext($from_id, $message_id, "📤 فایل ۱ از {$draft['target']} را ارسال کنید (عکس یا ویدیو).", $cancelKb, 'HTML');
+    step("tk_collect_media", $from_id);
+} elseif ($user['step'] == "tk_collect_media") {
+    if (!$photo && !$video) {
+        sendmessage($from_id, '⚠️ لطفاً فقط عکس یا ویدیو ارسال کنید.', null, 'HTML');
+        return;
+    }
+    $draft = json_decode((string) $user['Processing_value'], true);
+    if (!is_array($draft)) {
+        step("home", $from_id);
+        return;
+    }
+    $draft['media'] = is_array($draft['media'] ?? null) ? $draft['media'] : [];
+    $draft['media'][] = [
+        'type' => $video ? 'video' : 'photo',
+        'file_id' => $video ? $videoid : $photoid,
+    ];
+    $received = count($draft['media']);
+    $target = max(1, min(5, intval($draft['target'] ?? 1)));
+    update("user", "Processing_value", json_encode($draft, JSON_UNESCAPED_UNICODE), "id", $from_id);
+    if ($received < $target) {
+        $nextNum = $received + 1;
+        sendmessage($from_id, "✅ فایل {$received} ثبت شد. لطفاً فایل {$nextNum} از {$target} را ارسال کنید.", null, 'HTML');
+        return;
+    }
+    $cancelKb = json_encode(['inline_keyboard' => [[['text' => '❌ انصراف', 'callback_data' => 'tk_cancel']]]], JSON_UNESCAPED_UNICODE);
+    sendmessage($from_id, "✅ همه‌ی {$target} فایل پیوست شدند.\n\n✍️ اکنون متن پیام خود را بنویسید:", $cancelKb, 'HTML');
+    step("gettextticket", $from_id);
+} elseif ($user['step'] == "gettextticket" && ($text || $photo || $video)) {
+    $userdata = json_decode((string) $user['Processing_value'], true);
+    if (!is_array($userdata) || empty($userdata['iddeparteman'])) {
+        step("home", $from_id);
+        sendmessage($from_id, $textbotlang['users']['erroroccurred'], $keyboard, 'HTML');
+        return;
+    }
+    $departeman = select("departman", "*", "id", $userdata['iddeparteman'], "select");
+    if (!is_array($departeman)) {
+        step("home", $from_id);
+        sendmessage($from_id, $textbotlang['users']['erroroccurred'], $keyboard, 'HTML');
+        return;
+    }
+    $mediaItems = is_array($userdata['media'] ?? null) ? $userdata['media'] : [];
     if ($photo) {
-        sendphoto($trakingdetail['idsupport'], $photoid, null);
+        $mediaItems[] = ['type' => 'photo', 'file_id' => $photoid];
     }
     if ($video) {
-        sendvideo($trakingdetail['idsupport'], $videoid, null);
+        $mediaItems[] = ['type' => 'video', 'file_id' => $videoid];
     }
-    sendmessage($trakingdetail['idsupport'], $textsuppoer, $Response, 'HTML');
-    sendmessage($from_id, $textbotlang['users']['support']['sentForRequestReview'], null, 'HTML');
+    $subject = trim((string) ($userdata['subject'] ?? ''));
+    $db_text = $text ?? ($caption ?? ($textbotlang['common']['labels']['mediaMessage'] ?? 'پیام حاوی رسانه'));
+    $timejalali = jdate('Y/m/d H:i:s');
+    $tracking = MirzaTicketService::create($pdo, [
+        'idsupport' => $departeman['idsupport'],
+        'iduser' => $from_id,
+        'name_departman' => $departeman['name_departman'],
+        'text' => $db_text,
+        'subject' => $subject,
+        'media' => $mediaItems,
+        'status' => 'Unseen',
+    ]);
+    foreach ($mediaItems as $mItem) {
+        if (($mItem['type'] ?? '') === 'video') {
+            sendvideo($departeman['idsupport'], $mItem['file_id'], null);
+        } else {
+            sendphoto($departeman['idsupport'], $mItem['file_id'], null);
+        }
+    }
+    $safeSubject = $subject !== '' ? htmlspecialchars($subject, ENT_QUOTES, 'UTF-8') : 'بدون موضوع';
+    $mediaNote = count($mediaItems) > 0 ? "\n📎 پیوست: " . count($mediaItems) . " فایل" : '';
+    $textsuppoer = "📩 <b>تیکت جدید #{$tracking}</b>\n\n👤 شناسه کاربر: <a href=\"tg://user?id={$from_id}\">{$from_id}</a>\n⚜️ نام کاربری: @{$username}\n🗂 دپارتمان: {$departeman['name_departman']}\n📌 موضوع: {$safeSubject}{$mediaNote}\n🕒 زمان: {$timejalali}\n\n" . htmlspecialchars((string) $db_text, ENT_QUOTES, 'UTF-8');
+    sendmessage($departeman['idsupport'], $textsuppoer, MirzaTicketService::adminNotificationKeyboard($tracking), 'HTML');
+    $userDoneKb = json_encode(['inline_keyboard' => [[['text' => "👁 مشاهده تیکت #{$tracking}", 'callback_data' => "tkopen_{$tracking}"]], [['text' => '📋 تیکت‌های من', 'callback_data' => 'supporttickets']]]], JSON_UNESCAPED_UNICODE);
+    sendmessage($from_id, "✅ تیکت شما با کد پیگیری <code>#{$tracking}</code> ثبت شد.\n\nپس از بررسی پشتیبانی، پاسخ آن همین‌جا برایتان ارسال می‌شود.", $userDoneKb, 'HTML');
+    step("home", $from_id);
+} elseif (preg_match('/^tkopen_([A-Za-z0-9_-]+)$/', $datain, $dataget)) {
+    $tracking = MirzaTicketService::cleanTracking($dataget[1]);
+    $head = MirzaTicketService::findThreadHead($pdo, $tracking);
+    if (!$head || (string) $head['iduser'] !== (string) $from_id) {
+        if ($callback_query_id) {
+            telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id, 'text' => 'این تیکت یافت نشد.', 'show_alert' => true]);
+        }
+        return;
+    }
+    $threadRows = MirzaTicketService::getThread($pdo, $tracking);
+    $latestStatus = (string) ($threadRows[count($threadRows) - 1]['status'] ?? 'Unseen');
+    $meta = MirzaTicketService::getMeta($tracking);
+    $msgText = MirzaTicketService::formatThread($pdo, $tracking, false);
+    $msgKb = MirzaTicketService::userTicketKeyboard($tracking, $latestStatus, count($meta['media']));
+    if (intval($message_id) > 0) {
+        Editmessagetext($from_id, $message_id, $msgText, $msgKb, 'HTML');
+    } else {
+        sendmessage($from_id, $msgText, $msgKb, 'HTML');
+    }
+} elseif (preg_match('/^tktoggle_([A-Za-z0-9_-]+)$/', $datain, $dataget)) {
+    $tracking = MirzaTicketService::cleanTracking($dataget[1]);
+    $head = MirzaTicketService::findThreadHead($pdo, $tracking);
+    if (!$head || (string) $head['iduser'] !== (string) $from_id) {
+        return;
+    }
+    $threadRows = MirzaTicketService::getThread($pdo, $tracking);
+    $latestStatus = (string) ($threadRows[count($threadRows) - 1]['status'] ?? 'Unseen');
+    $newStatus = MirzaTicketService::isClosed($latestStatus) ? 'Unseen' : 'close';
+    MirzaTicketService::setStatus($pdo, $tracking, $newStatus);
+    $meta = MirzaTicketService::getMeta($tracking);
+    Editmessagetext($from_id, $message_id, MirzaTicketService::formatThread($pdo, $tracking, false), MirzaTicketService::userTicketKeyboard($tracking, $newStatus, count($meta['media'])), 'HTML');
+    if ($callback_query_id) {
+        telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id, 'text' => $newStatus === 'close' ? 'تیکت بسته شد.' : 'تیکت مجدداً باز شد.']);
+    }
+} elseif (preg_match('/^tkmedia_([A-Za-z0-9_-]+)$/', $datain, $dataget)) {
+    $tracking = MirzaTicketService::cleanTracking($dataget[1]);
+    $head = MirzaTicketService::findThreadHead($pdo, $tracking);
+    if (!$head || (string) $head['iduser'] !== (string) $from_id) {
+        return;
+    }
+    $meta = MirzaTicketService::getMeta($tracking);
+    foreach ($meta['media'] as $mItem) {
+        if (($mItem['type'] ?? '') === 'video') {
+            sendvideo($from_id, $mItem['file_id'], "📎 پیوست تیکت #{$tracking}");
+        } else {
+            sendphoto($from_id, $mItem['file_id'], "📎 پیوست تیکت #{$tracking}");
+        }
+    }
+} elseif (preg_match('/^tkreply_([A-Za-z0-9_-]+)$/', $datain, $dataget) || preg_match('/^Responsesusera_([A-Za-z0-9_-]+)$/', $datain, $dataget)) {
+    $tracking = MirzaTicketService::cleanTracking($dataget[1]);
+    $head = MirzaTicketService::findThreadHead($pdo, $tracking);
+    if (!$head || (string) $head['iduser'] !== (string) $from_id) {
+        return;
+    }
+    $cancelKb = json_encode(['inline_keyboard' => [[['text' => '❌ انصراف', 'callback_data' => 'tk_cancel']]]], JSON_UNESCAPED_UNICODE);
+    sendmessage($from_id, "✍️ پاسخ خود را برای تیکت <code>#{$tracking}</code> ارسال کنید (متن، عکس یا ویدیو):", $cancelKb, 'HTML');
+    update("user", "Processing_value", $tracking, "id", $from_id);
+    step("getextuserfors", $from_id);
+} elseif ($user['step'] == "getextuserfors" && ($text || $photo || $video)) {
+    $tracking = MirzaTicketService::cleanTracking((string) $user['Processing_value']);
+    $mediaItems = [];
+    if ($photo) {
+        $mediaItems[] = ['type' => 'photo', 'file_id' => $photoid];
+    }
+    if ($video) {
+        $mediaItems[] = ['type' => 'video', 'file_id' => $videoid];
+    }
+    $db_text = $text ?? ($caption ?? ($textbotlang['common']['labels']['userMessage'] ?? 'پیام کاربر'));
+    $head = MirzaTicketService::addReply($pdo, $tracking, 'user', (string) $db_text, $mediaItems);
+    step("home", $from_id);
+    if (!$head) {
+        sendmessage($from_id, '⚠️ تیکت مورد نظر پیدا نشد.', $keyboard, 'HTML');
+        return;
+    }
+    foreach ($mediaItems as $mItem) {
+        if (($mItem['type'] ?? '') === 'video') {
+            sendvideo($head['idsupport'], $mItem['file_id'], "📎 پیوست پاسخ کاربر — تیکت #{$tracking}");
+        } else {
+            sendphoto($head['idsupport'], $mItem['file_id'], "📎 پیوست پاسخ کاربر — تیکت #{$tracking}");
+        }
+    }
+    $timejalali = jdate('Y/m/d H:i:s');
+    $textsuppoer = "📩 <b>پاسخ کاربر — تیکت #{$tracking}</b>\n\n👤 شناسه کاربر: <a href=\"tg://user?id={$from_id}\">{$from_id}</a>\n⚜️ نام کاربری: @{$username}\n🗂 دپارتمان: {$head['name_departman']}\n🕒 زمان: {$timejalali}\n\n" . htmlspecialchars((string) $db_text, ENT_QUOTES, 'UTF-8');
+    sendmessage($head['idsupport'], $textsuppoer, MirzaTicketService::adminNotificationKeyboard($tracking), 'HTML');
+    $userBackKb = json_encode(['inline_keyboard' => [[['text' => "👁 مشاهده تیکت #{$tracking}", 'callback_data' => "tkopen_{$tracking}"]]]], JSON_UNESCAPED_UNICODE);
+    sendmessage($from_id, "✅ پاسخ شما در تیکت <code>#{$tracking}</code> ثبت شد و برای پشتیبانی ارسال گردید.", $userBackKb, 'HTML');
+} elseif (preg_match('/^Responsesupport_([A-Za-z0-9_-]+)$/', $datain, $dataget)) {
+    $tracking = MirzaTicketService::cleanTracking($dataget[1]);
+    $head = MirzaTicketService::findThreadHead($pdo, $tracking);
+    if (!$head) {
+        sendmessage($from_id, '⚠️ تیکت مورد نظر پیدا نشد.', null, 'HTML');
+        return;
+    }
+    $cancelKb = json_encode(['inline_keyboard' => [[['text' => '❌ انصراف', 'callback_data' => 'tk_cancel']]]], JSON_UNESCAPED_UNICODE);
+    sendmessage($from_id, "✍️ پاسخ خود را برای تیکت <code>#{$tracking}</code> ارسال کنید (متن، عکس یا ویدیو):", $cancelKb, 'HTML');
+    update("user", "Processing_value", $tracking, "id", $from_id);
+    step("getextsupport", $from_id);
+} elseif ($user['step'] == "getextsupport" && ($text || $photo || $video)) {
+    $tracking = MirzaTicketService::cleanTracking((string) $user['Processing_value']);
+    $mediaItems = [];
+    if ($photo) {
+        $mediaItems[] = ['type' => 'photo', 'file_id' => $photoid];
+    }
+    if ($video) {
+        $mediaItems[] = ['type' => 'video', 'file_id' => $videoid];
+    }
+    $db_text = $text ?? ($caption ?? ($textbotlang['common']['labels']['adminReply'] ?? 'پاسخ پشتیبانی'));
+    $head = MirzaTicketService::addReply($pdo, $tracking, 'admin', (string) $db_text, $mediaItems);
+    step("home", $from_id);
+    if (!$head) {
+        sendmessage($from_id, '⚠️ تیکت مورد نظر پیدا نشد.', null, 'HTML');
+        return;
+    }
+    $textSendAdminToUser = "📩 <b>پاسخ پشتیبانی — تیکت #{$tracking}</b>\n\n" . htmlspecialchars((string) $db_text, ENT_QUOTES, 'UTF-8');
+    $userReplyKb = json_encode([
+        'inline_keyboard' => [
+            [
+                ['text' => '✍️ پاسخ به تیکت', 'callback_data' => "tkreply_{$tracking}"],
+                ['text' => '👁 مشاهده تیکت', 'callback_data' => "tkopen_{$tracking}"],
+            ],
+        ]
+    ], JSON_UNESCAPED_UNICODE);
+    if ($photo) {
+        sendphoto($head['iduser'], $photoid, $textSendAdminToUser, $userReplyKb, 'HTML');
+    } elseif ($video) {
+        sendvideo($head['iduser'], $videoid, $textSendAdminToUser, $userReplyKb, 'HTML');
+    } else {
+        sendmessage($head['iduser'], $textSendAdminToUser, $userReplyKb, 'HTML');
+    }
+    sendmessage($from_id, "✅ پاسخ در تیکت <code>#{$tracking}</code> برای کاربر ارسال شد.", null, 'HTML');
 } elseif ($datain == "fqQuestions") {
     sendmessage($from_id, $textbotlang['textbot']['faqDesc'], null, 'HTML');
 } elseif ($text == $textbotlang['textbot']['accountWallet'] || $datain == "account" || $text == "/wallet") {

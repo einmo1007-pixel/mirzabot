@@ -1,0 +1,536 @@
+<?php
+
+final class MirzaTicketService
+{
+    public const STATUS_LABELS = [
+        'Unseen' => '🟢 باز',
+        'Customerresponse' => '🔵 منتظر پاسخ',
+        'Pending' => '⏳ در حال بررسی',
+        'Answered' => '✅ پاسخ داده‌شده',
+        'close' => '🔒 بسته',
+    ];
+
+    public const REACTIONS = ['👍', '✅', '❤️', '👀'];
+
+    private static function privateDir(): string
+    {
+        $dir = dirname(__DIR__) . '/storage/private';
+        if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
+            return '';
+        }
+        return $dir;
+    }
+
+    private static function metaFile(): string
+    {
+        $dir = self::privateDir();
+        return $dir !== '' ? $dir . '/ticket_meta.json' : '';
+    }
+
+    public static function cleanTracking(string $tracking): string
+    {
+        return preg_replace('/[^A-Za-z0-9_-]/', '', $tracking) ?? '';
+    }
+
+    public static function newTracking(): string
+    {
+        return bin2hex(random_bytes(4));
+    }
+
+    public static function statusLabel(string $status): string
+    {
+        return self::STATUS_LABELS[$status] ?? '⚪ ' . $status;
+    }
+
+    public static function isClosed(string $status): bool
+    {
+        return strtolower($status) === 'close';
+    }
+
+    private static function readMetaAll(): array
+    {
+        $file = self::metaFile();
+        if ($file === '' || !is_file($file)) {
+            return [];
+        }
+        $raw = @file_get_contents($file);
+        $decoded = is_string($raw) ? json_decode($raw, true) : null;
+        return is_array($decoded) ? $decoded : [];
+    }
+
+    private static function mutateMeta(callable $mutator): void
+    {
+        $file = self::metaFile();
+        if ($file === '') {
+            return;
+        }
+        $fh = @fopen($file, 'c+');
+        if ($fh === false) {
+            return;
+        }
+        try {
+            if (!flock($fh, LOCK_EX)) {
+                return;
+            }
+            $raw = stream_get_contents($fh);
+            $data = is_string($raw) && trim($raw) !== '' ? json_decode($raw, true) : [];
+            if (!is_array($data)) {
+                $data = [];
+            }
+            $data = $mutator($data);
+            ftruncate($fh, 0);
+            rewind($fh);
+            fwrite($fh, json_encode($data, JSON_UNESCAPED_UNICODE));
+            fflush($fh);
+            flock($fh, LOCK_UN);
+        } finally {
+            fclose($fh);
+        }
+    }
+
+    public static function getMeta(string $tracking): array
+    {
+        $tracking = self::cleanTracking($tracking);
+        if ($tracking === '') {
+            return ['subject' => '', 'media' => [], 'reactions' => []];
+        }
+        $all = self::readMetaAll();
+        $entry = $all[$tracking] ?? [];
+        return [
+            'subject' => (string) ($entry['subject'] ?? ''),
+            'media' => is_array($entry['media'] ?? null) ? $entry['media'] : [],
+            'reactions' => is_array($entry['reactions'] ?? null) ? $entry['reactions'] : [],
+        ];
+    }
+
+    public static function setSubject(string $tracking, string $subject): void
+    {
+        $tracking = self::cleanTracking($tracking);
+        if ($tracking === '') {
+            return;
+        }
+        $subject = trim($subject);
+        if (function_exists('mb_substr')) {
+            $subject = mb_substr($subject, 0, 120, 'UTF-8');
+        } else {
+            $subject = substr($subject, 0, 120);
+        }
+        self::mutateMeta(static function (array $all) use ($tracking, $subject): array {
+            $all[$tracking] = is_array($all[$tracking] ?? null) ? $all[$tracking] : [];
+            $all[$tracking]['subject'] = $subject;
+            return $all;
+        });
+    }
+
+    public static function appendMedia(string $tracking, array $mediaItems): void
+    {
+        $tracking = self::cleanTracking($tracking);
+        if ($tracking === '' || count($mediaItems) === 0) {
+            return;
+        }
+        self::mutateMeta(static function (array $all) use ($tracking, $mediaItems): array {
+            $all[$tracking] = is_array($all[$tracking] ?? null) ? $all[$tracking] : [];
+            $existing = is_array($all[$tracking]['media'] ?? null) ? $all[$tracking]['media'] : [];
+            foreach ($mediaItems as $item) {
+                if (!is_array($item) || empty($item['type']) || empty($item['file_id'])) {
+                    continue;
+                }
+                $existing[] = [
+                    'type' => $item['type'] === 'video' ? 'video' : 'photo',
+                    'file_id' => (string) $item['file_id'],
+                    'ts' => time(),
+                ];
+            }
+            $all[$tracking]['media'] = array_slice($existing, -20);
+            return $all;
+        });
+    }
+
+    public static function toggleReaction(string $tracking, string $emoji): array
+    {
+        $tracking = self::cleanTracking($tracking);
+        if ($tracking === '' || !in_array($emoji, self::REACTIONS, true)) {
+            return [];
+        }
+        $result = [];
+        self::mutateMeta(static function (array $all) use ($tracking, $emoji, &$result): array {
+            $all[$tracking] = is_array($all[$tracking] ?? null) ? $all[$tracking] : [];
+            $reactions = is_array($all[$tracking]['reactions'] ?? null) ? $all[$tracking]['reactions'] : [];
+            if (in_array($emoji, $reactions, true)) {
+                $reactions = array_values(array_diff($reactions, [$emoji]));
+            } else {
+                $reactions[] = $emoji;
+            }
+            $all[$tracking]['reactions'] = $reactions;
+            $result = $reactions;
+            return $all;
+        });
+        return $result;
+    }
+
+    public static function deleteMeta(string $tracking): void
+    {
+        $tracking = self::cleanTracking($tracking);
+        if ($tracking === '') {
+            return;
+        }
+        self::mutateMeta(static function (array $all) use ($tracking): array {
+            unset($all[$tracking]);
+            return $all;
+        });
+    }
+
+    public static function create(PDO $pdo, array $data): string
+    {
+        $tracking = self::cleanTracking((string) ($data['tracking'] ?? '')) ?: self::newTracking();
+        $idsupport = (string) ($data['idsupport'] ?? '');
+        $iduser = (string) ($data['iduser'] ?? '');
+        $department = (string) ($data['name_departman'] ?? 'عمومی');
+        $text = (string) ($data['text'] ?? '');
+        $result = (string) ($data['result'] ?? '');
+        $status = (string) ($data['status'] ?? 'Unseen');
+        $time = date('Y/m/d H:i:s');
+
+        $stmt = $pdo->prepare(
+            "INSERT INTO support_message (Tracking, idsupport, iduser, name_departman, text, result, time, status)
+             VALUES (:Tracking, :idsupport, :iduser, :name_departman, :text, :result, :time, :status)"
+        );
+        $stmt->execute([
+            ':Tracking' => $tracking,
+            ':idsupport' => $idsupport,
+            ':iduser' => $iduser,
+            ':name_departman' => $department,
+            ':text' => $text,
+            ':result' => $result,
+            ':time' => $time,
+            ':status' => $status,
+        ]);
+
+        if (!empty($data['subject'])) {
+            self::setSubject($tracking, (string) $data['subject']);
+        }
+        if (!empty($data['media']) && is_array($data['media'])) {
+            self::appendMedia($tracking, $data['media']);
+        }
+        return $tracking;
+    }
+
+    public static function addReply(PDO $pdo, string $tracking, string $senderRole, string $message, array $mediaItems = []): ?array
+    {
+        $tracking = self::cleanTracking($tracking);
+        $head = self::findThreadHead($pdo, $tracking);
+        if (!$head) {
+            return null;
+        }
+        $time = date('Y/m/d H:i:s');
+        if ($senderRole === 'admin') {
+            $stmt = $pdo->prepare(
+                "INSERT INTO support_message (Tracking, idsupport, iduser, name_departman, text, result, time, status)
+                 VALUES (:Tracking, :idsupport, :iduser, :name_departman, '', :result, :time, 'Answered')"
+            );
+            $stmt->execute([
+                ':Tracking' => $tracking,
+                ':idsupport' => $head['idsupport'],
+                ':iduser' => $head['iduser'],
+                ':name_departman' => $head['name_departman'],
+                ':result' => $message,
+                ':time' => $time,
+            ]);
+            self::setStatus($pdo, $tracking, 'Answered');
+        } else {
+            $stmt = $pdo->prepare(
+                "INSERT INTO support_message (Tracking, idsupport, iduser, name_departman, text, result, time, status)
+                 VALUES (:Tracking, :idsupport, :iduser, :name_departman, :text, '', :time, 'Customerresponse')"
+            );
+            $stmt->execute([
+                ':Tracking' => $tracking,
+                ':idsupport' => $head['idsupport'],
+                ':iduser' => $head['iduser'],
+                ':name_departman' => $head['name_departman'],
+                ':text' => $message,
+                ':time' => $time,
+            ]);
+            self::setStatus($pdo, $tracking, 'Customerresponse');
+        }
+        if (count($mediaItems) > 0) {
+            self::appendMedia($tracking, $mediaItems);
+        }
+        return $head;
+    }
+
+    public static function findThreadHead(PDO $pdo, string $tracking): ?array
+    {
+        $tracking = self::cleanTracking($tracking);
+        if ($tracking === '') {
+            return null;
+        }
+        $stmt = $pdo->prepare("SELECT * FROM support_message WHERE Tracking = ? ORDER BY id ASC LIMIT 1");
+        $stmt->execute([$tracking]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return is_array($row) ? $row : null;
+    }
+
+    public static function getThread(PDO $pdo, string $tracking): array
+    {
+        $tracking = self::cleanTracking($tracking);
+        if ($tracking === '') {
+            return [];
+        }
+        $stmt = $pdo->prepare("SELECT * FROM support_message WHERE Tracking = ? ORDER BY id ASC");
+        $stmt->execute([$tracking]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    }
+
+    public static function setStatus(PDO $pdo, string $tracking, string $status): bool
+    {
+        $tracking = self::cleanTracking($tracking);
+        if ($tracking === '' || !array_key_exists($status, self::STATUS_LABELS)) {
+            return false;
+        }
+        $stmt = $pdo->prepare("UPDATE support_message SET status = ? WHERE Tracking = ?");
+        $stmt->execute([$status, $tracking]);
+        return $stmt->rowCount() > 0;
+    }
+
+    public static function deleteThread(PDO $pdo, string $tracking): int
+    {
+        $tracking = self::cleanTracking($tracking);
+        if ($tracking === '') {
+            return 0;
+        }
+        $stmt = $pdo->prepare("DELETE FROM support_message WHERE Tracking = ?");
+        $stmt->execute([$tracking]);
+        self::deleteMeta($tracking);
+        return $stmt->rowCount();
+    }
+
+    public static function listByUser(PDO $pdo, string $userId, int $page = 1, int $perPage = 8): array
+    {
+        $page = max(1, $page);
+        $offset = ($page - 1) * $perPage;
+        $countStmt = $pdo->prepare("SELECT COUNT(DISTINCT Tracking) FROM support_message WHERE iduser = ?");
+        $countStmt->execute([$userId]);
+        $total = (int) $countStmt->fetchColumn();
+
+        $stmt = $pdo->prepare(
+            "SELECT s.Tracking, s.name_departman, s.status, s.time, s.text, s.iduser, s.idsupport
+             FROM support_message s
+             INNER JOIN (
+                 SELECT Tracking, MAX(id) AS max_id
+                 FROM support_message
+                 WHERE iduser = ?
+                 GROUP BY Tracking
+             ) latest ON s.id = latest.max_id
+             ORDER BY latest.max_id DESC
+             LIMIT {$perPage} OFFSET {$offset}"
+        );
+        $stmt->execute([$userId]);
+        return [
+            'rows' => $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [],
+            'total' => $total,
+            'pages' => max(1, (int) ceil($total / $perPage)),
+            'page' => $page,
+        ];
+    }
+
+    public static function listForAdmin(PDO $pdo, string $filter = 'open', int $page = 1, int $perPage = 8, string $search = ''): array
+    {
+        $page = max(1, $page);
+        $offset = ($page - 1) * $perPage;
+        $where = [];
+        $params = [];
+
+        if ($filter === 'open') {
+            $where[] = "s.status IN ('Unseen', 'Customerresponse')";
+        } elseif ($filter === 'Pending' || $filter === 'Answered' || $filter === 'close') {
+            $where[] = "s.status = ?";
+            $params[] = $filter;
+        }
+
+        $search = trim($search);
+        if ($search !== '') {
+            $where[] = "(s.Tracking LIKE ? OR s.iduser LIKE ? OR s.text LIKE ? OR s.name_departman LIKE ?)";
+            $like = '%' . $search . '%';
+            $params[] = $like;
+            $params[] = $like;
+            $params[] = $like;
+            $params[] = $like;
+        }
+
+        $whereSql = count($where) > 0 ? 'WHERE ' . implode(' AND ', $where) : '';
+        $baseJoin = "FROM support_message s
+                     INNER JOIN (
+                         SELECT Tracking, MAX(id) AS max_id
+                         FROM support_message
+                         GROUP BY Tracking
+                     ) latest ON s.id = latest.max_id";
+
+        $countStmt = $pdo->prepare("SELECT COUNT(*) {$baseJoin} {$whereSql}");
+        $countStmt->execute($params);
+        $total = (int) $countStmt->fetchColumn();
+
+        $stmt = $pdo->prepare("SELECT s.* {$baseJoin} {$whereSql} ORDER BY s.id DESC LIMIT {$perPage} OFFSET {$offset}");
+        $stmt->execute($params);
+
+        return [
+            'rows' => $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [],
+            'total' => $total,
+            'pages' => max(1, (int) ceil($total / $perPage)),
+            'page' => $page,
+        ];
+    }
+
+    public static function countsByFilter(PDO $pdo): array
+    {
+        $sql = "SELECT s.status, COUNT(*) AS cnt
+                FROM support_message s
+                INNER JOIN (
+                    SELECT Tracking, MAX(id) AS max_id
+                    FROM support_message
+                    GROUP BY Tracking
+                ) latest ON s.id = latest.max_id
+                GROUP BY s.status";
+        $rows = $pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        $counts = ['open' => 0, 'Pending' => 0, 'Answered' => 0, 'close' => 0, 'all' => 0];
+        foreach ($rows as $r) {
+            $st = (string) ($r['status'] ?? '');
+            $c = (int) ($r['cnt'] ?? 0);
+            $counts['all'] += $c;
+            if ($st === 'Unseen' || $st === 'Customerresponse') {
+                $counts['open'] += $c;
+            } elseif (isset($counts[$st])) {
+                $counts[$st] += $c;
+            }
+        }
+        return $counts;
+    }
+
+    public static function snippet(string $text, int $len = 28): string
+    {
+        $clean = trim((string) preg_replace('/\s+/u', ' ', strip_tags($text)));
+        if ($clean === '') {
+            return 'بدون متن';
+        }
+        if (function_exists('mb_strlen') && mb_strlen($clean, 'UTF-8') > $len) {
+            return mb_substr($clean, 0, $len, 'UTF-8') . '…';
+        }
+        if (strlen($clean) > $len) {
+            return substr($clean, 0, $len) . '…';
+        }
+        return $clean;
+    }
+
+    public static function formatThread(PDO $pdo, string $tracking, bool $forAdmin = false): string
+    {
+        $rows = self::getThread($pdo, $tracking);
+        if (count($rows) === 0) {
+            return '⚠️ تیکت مورد نظر پیدا نشد.';
+        }
+        $head = $rows[0];
+        $latest = $rows[count($rows) - 1];
+        $meta = self::getMeta($tracking);
+        $subject = $meta['subject'] !== '' ? htmlspecialchars($meta['subject'], ENT_QUOTES, 'UTF-8') : 'بدون موضوع';
+        $dept = htmlspecialchars((string) ($head['name_departman'] ?? ''), ENT_QUOTES, 'UTF-8');
+        $status = self::statusLabel((string) ($latest['status'] ?? 'Unseen'));
+
+        $header = "🎫 <b>تیکت #{$tracking}</b>\n";
+        $header .= "📌 موضوع: {$subject}\n";
+        $header .= "🗂 بخش: {$dept}\n";
+        $header .= "📊 وضعیت: {$status}\n";
+        if ($forAdmin) {
+            $header .= "👤 شناسه کاربر: <code>" . htmlspecialchars((string) ($head['iduser'] ?? ''), ENT_QUOTES, 'UTF-8') . "</code>\n";
+        }
+        if (count($meta['media']) > 0) {
+            $header .= "📎 پیوست‌ها: " . count($meta['media']) . " فایل\n";
+        }
+        if (count($meta['reactions']) > 0) {
+            $header .= "✨ واکنش: " . implode(' ', $meta['reactions']) . "\n";
+        }
+        $header .= "━━━━━━━━━━━━━━\n";
+
+        $messages = [];
+        foreach ($rows as $row) {
+            $t = htmlspecialchars((string) ($row['time'] ?? ''), ENT_QUOTES, 'UTF-8');
+            $uText = trim((string) ($row['text'] ?? ''));
+            $aText = trim((string) ($row['result'] ?? ''));
+            if ($uText !== '') {
+                $messages[] = "👤 <b>کاربر</b> (<i>{$t}</i>)\n" . htmlspecialchars($uText, ENT_QUOTES, 'UTF-8');
+            }
+            if ($aText !== '') {
+                $messages[] = "🛠 <b>پشتیبانی</b> (<i>{$t}</i>)\n" . htmlspecialchars($aText, ENT_QUOTES, 'UTF-8');
+            }
+        }
+
+        $body = implode("\n\n", $messages);
+        if (strlen($header . $body) > 3900) {
+            $messages = array_slice($messages, -8);
+            $body = "…\n\n" . implode("\n\n", $messages);
+            if (strlen($header . $body) > 3900) {
+                $body = substr($body, -3400);
+            }
+        }
+
+        return $header . $body;
+    }
+
+    public static function userTicketKeyboard(string $tracking, string $status, int $mediaCount): string
+    {
+        $rows = [];
+        if (self::isClosed($status)) {
+            $rows[] = [['text' => '🔓 باز کردن مجدد تیکت', 'callback_data' => "tktoggle_{$tracking}"]];
+        } else {
+            $rows[] = [
+                ['text' => '✍️ پاسخ به تیکت', 'callback_data' => "tkreply_{$tracking}"],
+                ['text' => '🔒 بستن تیکت', 'callback_data' => "tktoggle_{$tracking}"],
+            ];
+        }
+        if ($mediaCount > 0) {
+            $rows[] = [['text' => "📎 مشاهده پیوست‌ها ({$mediaCount})", 'callback_data' => "tkmedia_{$tracking}"]];
+        }
+        $rows[] = [['text' => '↪️ بازگشت به تیکت‌های من', 'callback_data' => 'supporttickets']];
+        return json_encode(['inline_keyboard' => $rows], JSON_UNESCAPED_UNICODE);
+    }
+
+    public static function adminTicketKeyboard(string $tracking, string $status, string $userId, int $mediaCount): string
+    {
+        $toggleText = self::isClosed($status) ? '🔓 باز کردن تیکت' : '🔒 بستن تیکت';
+        $rows = [
+            [
+                ['text' => '✍️ پاسخ', 'callback_data' => "admtkreply_{$tracking}"],
+                ['text' => $toggleText, 'callback_data' => "admtktoggle_{$tracking}"],
+            ],
+            [
+                ['text' => '🔄 تغییر وضعیت', 'callback_data' => "admtkstatusmenu_{$tracking}"],
+                ['text' => '👤 مدیریت کاربر', 'callback_data' => "manageuser_{$userId}"],
+            ],
+        ];
+        if ($mediaCount > 0) {
+            $rows[] = [['text' => "📎 مشاهده پیوست‌ها ({$mediaCount})", 'callback_data' => "admtkmedia_{$tracking}"]];
+        }
+        $reactRow = [];
+        foreach (self::REACTIONS as $idx => $emoji) {
+            $reactRow[] = ['text' => $emoji, 'callback_data' => "admtkreact_{$tracking}_{$idx}"];
+        }
+        $rows[] = $reactRow;
+        $rows[] = [
+            ['text' => '🗑 حذف تیکت', 'callback_data' => "admtkdel_{$tracking}"],
+            ['text' => '↪️ لیست تیکت‌ها', 'callback_data' => 'admtk_list_open_1'],
+        ];
+        return json_encode(['inline_keyboard' => $rows], JSON_UNESCAPED_UNICODE);
+    }
+
+    public static function adminNotificationKeyboard(string $tracking): string
+    {
+        return json_encode([
+            'inline_keyboard' => [
+                [
+                    ['text' => '✍️ پاسخ', 'callback_data' => "admtkreply_{$tracking}"],
+                    ['text' => '🔒 بستن', 'callback_data' => "admtktoggle_{$tracking}"],
+                ],
+                [
+                    ['text' => '👁 مشاهده کامل تیکت', 'callback_data' => "admtkview_{$tracking}"],
+                ],
+            ],
+        ], JSON_UNESCAPED_UNICODE);
+    }
+}
