@@ -511,6 +511,7 @@ return [
         ],
     ],
     'Admin' => [
+        'backMenuBtn' => '↪️ بازگشت به منوی قبل',
         'affiliates' => [
             'titleTopic' => 'گزارش پورسانت‌ها',
         ],
