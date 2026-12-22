@@ -2210,33 +2210,17 @@ function scheduleMessageUnpin($chatId, $messageId, int $unpinAt): bool
         return false;
     }
     $file = $dir . '/scheduled_unpins.json';
-    $fh = @fopen($file, 'c+');
-    if ($fh === false) {
-        return false;
+    $raw = is_file($file) ? @file_get_contents($file) : '';
+    $items = is_string($raw) && trim($raw) !== '' ? json_decode($raw, true) : [];
+    if (!is_array($items)) {
+        $items = [];
     }
-    try {
-        if (!flock($fh, LOCK_EX)) {
-            return false;
-        }
-        $raw = stream_get_contents($fh);
-        $items = is_string($raw) && trim($raw) !== '' ? json_decode($raw, true) : [];
-        if (!is_array($items)) {
-            $items = [];
-        }
-        $items[] = [
-            'chat_id' => $chatId,
-            'message_id' => $messageId,
-            'unpin_at' => $unpinAt,
-        ];
-        ftruncate($fh, 0);
-        rewind($fh);
-        fwrite($fh, json_encode($items, JSON_UNESCAPED_UNICODE));
-        fflush($fh);
-        flock($fh, LOCK_UN);
-        return true;
-    } finally {
-        fclose($fh);
-    }
+    $items[] = [
+        'chat_id' => $chatId,
+        'message_id' => $messageId,
+        'unpin_at' => $unpinAt,
+    ];
+    return @file_put_contents($file, json_encode($items, JSON_UNESCAPED_UNICODE), LOCK_EX) !== false;
 }
 
 function ensureAgentWebhookSecret($bot)
