@@ -30,27 +30,26 @@ function variza_finish(bool $ok, string $title, string $detail): never
     exit;
 }
 
-$failedTitle = $textbotlang['paymentGateway']['statusFailed'];
-$successTitle = $textbotlang['paymentGateway']['statusSuccess'];
-$waitingTitle = 'در انتظار تأیید';
+$pgLang = $textbotlang['paymentGateway'];
+$failedTitle = $pgLang['statusFailed'];
+$successTitle = $pgLang['statusSuccess'];
+$waitingTitle = $pgLang['statusWaiting'];
 
 if ($order_id === '') {
-    variza_finish(false, $failedTitle, 'شناسه سفارش ارسال نشد.');
+    variza_finish(false, $failedTitle, $pgLang['orderIdMissing']);
 }
 
 $payment = select("payment_report", "*", "id_order", $order_id, "select");
 if (!$payment) {
-    variza_finish(false, $failedTitle, 'این سفارش پیدا نشد.');
+    variza_finish(false, $failedTitle, $pgLang['orderNotFound']);
 }
 
 if ($payment['payment_Status'] === 'paid') {
-    variza_finish(true, $successTitle, 'پرداخت شما با موفقیت تایید شد.');
+    variza_finish(true, $successTitle, $pgLang['paymentSuccess']);
 }
 
 if ($payment['Payment_Method'] !== 'variza') {
-    variza_finish(false, $failedTitle, 'این سفارش مربوط به واریزا نیست.');
+    variza_finish(false, $failedTitle, $pgLang['wrongGatewayVariza']);
 }
 
-// Still Unpaid/waiting — SMS may not have arrived yet. The push to
-// variza_webhook.php will settle it; this page just explains the wait.
-variza_finish(false, $waitingTitle, 'واریز شما دریافت شد و در انتظار تأیید خودکار واریزا است. پس از تایید، سرویس به صورت خودکار فعال خواهد شد.');
+variza_finish(false, $waitingTitle, $pgLang['varizaWaitingDetail']);

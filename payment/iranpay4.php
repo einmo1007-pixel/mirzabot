@@ -34,24 +34,25 @@ function iranpay4_finish(bool $ok, string $title, string $detail): never
 
 $failedTitle = $textbotlang['paymentGateway']['statusFailed'];
 $successTitle = $textbotlang['paymentGateway']['statusSuccess'];
+$pgLang = $textbotlang['paymentGateway'];
 
 if ($order_id === '') {
-    iranpay4_finish(false, $failedTitle, 'شناسه سفارش ارسال نشد.');
+    iranpay4_finish(false, $failedTitle, $pgLang['orderIdMissing']);
 }
 
 $payment = select("payment_report", "*", "id_order", $order_id, "select");
 if (!$payment) {
-    iranpay4_finish(false, $failedTitle, 'این سفارش پیدا نشد.');
+    iranpay4_finish(false, $failedTitle, $pgLang['orderNotFound']);
 }
 
 if ($payment['payment_Status'] === 'paid') {
-    iranpay4_finish(true, $successTitle, 'این پرداخت قبلاً تایید شده است.');
+    iranpay4_finish(true, $successTitle, $pgLang['alreadyPaid']);
 }
 
 $api_key = trim((string) getPaySettingValue('apiiranpay4', ''));
 $endpoint = abangatewayEndpoint();
 if ($api_key === '' || $api_key === '0' || $endpoint === null) {
-    iranpay4_finish(false, $failedTitle, 'درگاه پیکربندی نشده است.');
+    iranpay4_finish(false, $failedTitle, $pgLang['gatewayNotConfigured']);
 }
 
 $price = intval($payment['price']);
@@ -88,18 +89,18 @@ $accepted = $httpCode === 200
     && $answeredForThisOrder;
 
 if (!$accepted) {
-    iranpay4_finish(false, $failedTitle, 'پرداخت تایید نشد.');
+    iranpay4_finish(false, $failedTitle, $pgLang['paymentNotVerified']);
 }
 
 if (!claimPaymentPaid($order_id)) {
-    iranpay4_finish(true, $successTitle, 'این پرداخت قبلاً تایید شده است.');
+    iranpay4_finish(true, $successTitle, $pgLang['alreadyPaid']);
 }
 
 try {
     DirectPayment($order_id, "../images.jpg");
 } catch (Throwable $error) {
     error_log("iranpay4: DirectPayment failed for {$order_id}: " . $error->getMessage());
-    iranpay4_finish(false, $failedTitle, 'پرداخت تایید شد ولی تحویل سرویس خطا داد. با پشتیبانی تماس بگیرید.');
+    iranpay4_finish(false, $failedTitle, $pgLang['deliveryError']);
 }
 
 $statement = $pdo->prepare(
@@ -140,4 +141,4 @@ if ($buyer && strlen((string) ($setting['Channel_Report'] ?? '')) > 0) {
     ]);
 }
 
-iranpay4_finish(true, $successTitle, 'پرداخت شما با موفقیت انجام شد.');
+iranpay4_finish(true, $successTitle, $pgLang['paymentSuccess']);

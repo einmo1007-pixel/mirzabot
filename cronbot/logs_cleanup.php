@@ -36,7 +36,7 @@ if ($deletedLogs > 0 || $rotatedFiles > 0) {
     $otherreport = config_get('topic', 'otherreport');
     if (strlen((string) ($setting['Channel_Report'] ?? '')) > 0 && intval($otherreport) > 0) {
         $textbotlang = languagechange();
-        $tpl = $textbotlang['Admin']['report']['autoCleanup'] ?? "🧹 پاکسازی خودکار ربات\n\n• لاگ API حذف‌شده: %s\n• فایل لاگ پاکسازی‌شده: %s";
+        $tpl = $textbotlang['Admin']['report']['autoCleanup'];
         telegram('sendmessage', [
             'chat_id' => $setting['Channel_Report'],
             'message_thread_id' => $otherreport,

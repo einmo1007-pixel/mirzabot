@@ -171,21 +171,16 @@ if (isset($text) && (strpos($text, "/start usertest") === 0 || strpos($text, "/s
     $sub_link_test = (!empty($dataoutput['subscription_url']) && filter_var($dataoutput['subscription_url'], FILTER_VALIDATE_URL)) ? $dataoutput['subscription_url'] : $output_config_link;
     sendMessageService($marzban_list_get, $dataoutput['configs'], $sub_link_test, $dataoutput['username'], $usertestinfo, $textcreatuser, $invoice_rand_id, wireguard: $dataoutput['wireguard'] ?? []);
     
-$discount_text = "🎉 <b>تبریک! هدیه‌ی ۳۰٪ تخفیف ویژه، برای شما فعال شد.</b>\n\n"
-        . "• کد تخفیف: <code>05d795fa</code>\n"
-        . "• مهلت استفاده: <b>۲ روز</b>\n\n"
-        . "این تخفیف منحصراً برای اکانت شما در نظر گرفته شده است.\n"
-        . "جهت تهیه اشتراک، از گزینه‌های زیر اقدام نمایید ⚡️";
+    $discount_text = $textbotlang['users']['sell']['directBuyDiscount'];
 
     $discount_keyboard = json_encode([
         'inline_keyboard' => [
-            [              
-            ['text' => 'کپی کد تخفیف', 'copy_text' => ['text' => '05d795fa']],
-
+            [
+                ['text' => $textbotlang['users']['sell']['directBuyCopyDiscount'], 'copy_text' => ['text' => '05d795fa']],
             ],
             [
-            ['text' => '🛍 خرید اشتراک', 'callback_data' => 'buy', 'style' => 'primary'],
-            ]
+                ['text' => $textbotlang['keyboard']['buySubscription'], 'callback_data' => 'buy', 'style' => 'primary'],
+            ],
         ]
     ]);
 
@@ -218,7 +213,7 @@ $discount_text = "🎉 <b>تبریک! هدیه‌ی ۳۰٪ تخفیف ویژه،
             $user['number'],
             $timejalali
         );
-        $text_report .= "\n\n🔗 <i>" . ($textbotlang['Admin']['reportgroup']['viaDirectLink'] ?? 'ثبت‌شده با لینک مستقیم') . "</i>";
+        $text_report .= "\n\n🔗 <i>" . $textbotlang['Admin']['reportgroup']['viaDirectLink'] . "</i>";
 
         telegram('sendmessage', [
             'chat_id' => $setting['Channel_Report'],
@@ -480,7 +475,7 @@ if (isset($datain) && $datain == "direct_pay_start") {
         $first_name_val = $first_name ?? ($freshUser['first_name'] ?? '');
         
         $text_report = sprintf($textbotlang['Admin']['reportgroup']['accountCreated'], $textonebuy, $from_id, $username, $username_ac, $first_name_val, $panel_name, $info_product['name_product'], $info_product['Service_time'], $info_product['Volume_constraint'], $balanceformatsellbefore, $balanceformatsell, $randomStringInvoice, $freshUser['agent'], $freshUser['number'] ?? '', $info_product['category'] ?? '', $info_product['price_product'], number_format($priceproduct), $timejalali);
-        $text_report .= "\n\n🔗 <i>" . ($textbotlang['Admin']['reportgroup']['viaDirectLink'] ?? 'ثبت‌شده با لینک مستقیم') . "</i>";
+        $text_report .= "\n\n🔗 <i>" . $textbotlang['Admin']['reportgroup']['viaDirectLink'] . "</i>";
         
         if (strlen($setting['Channel_Report']) > 0) {
             $buyreport = config_get('topic', 'buyreport') ?? 0;
@@ -560,8 +555,8 @@ if (isset($datain) && $datain == "direct_pay_start") {
         }
 
         $forappFooter = $forappManualReceipt
-            ? '📎 در صورت واریز مبلغ متفاوت یا عدم تایید خودکار، از دکمه «ارسال دستی رسید» استفاده کنید.'
-            : '💬 در صورت واریز مبلغ متفاوت یا عدم تایید خودکار، با پشتیبانی در ارتباط باشید.';
+            ? $textbotlang['users']['sell']['directBuyForappManualHint']
+            : $textbotlang['users']['sell']['directBuyForappSupportHint'];
         $replacements = [
             '{price}' => $valueprice,
             '{price_rial}' => number_format(intval($payable_amount) * 10),
@@ -585,7 +580,7 @@ if (isset($datain) && $datain == "direct_pay_start") {
         }
         if ($forappEnabled) {
             $inlineRows[] = [
-                ['text' => 'انصراف', 'callback_data' => "cancelforapp-" . $randomStringOrder]
+                ['text' => $textbotlang['users']['sell']['directBuyCancel'], 'callback_data' => "cancelforapp-" . $randomStringOrder]
             ];
         }
         $sendresidcart = json_encode(['inline_keyboard' => $inlineRows]);
