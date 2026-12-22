@@ -2,12 +2,12 @@
 
 final class MirzaTicketService
 {
-    public const STATUS_LABELS = [
-        'Unseen' => '🟢 باز',
-        'Customerresponse' => '🔵 منتظر پاسخ',
-        'Pending' => '⏳ در حال بررسی',
-        'Answered' => '✅ پاسخ داده‌شده',
-        'close' => '🔒 بسته',
+    public const STATUS_KEYS = [
+        'Unseen' => 'statusUnseen',
+        'Customerresponse' => 'statusCustomer',
+        'Pending' => 'statusPending',
+        'Answered' => 'statusAnswered',
+        'close' => 'statusClose',
     ];
 
     public const REACTIONS = ['👍', '✅', '❤️', '👀'];
@@ -37,9 +37,24 @@ final class MirzaTicketService
         return bin2hex(random_bytes(4));
     }
 
-    public static function statusLabel(string $status): string
+    public static function statusLabel(string $status, array $tkLang = []): string
     {
-        return self::STATUS_LABELS[$status] ?? '⚪ ' . $status;
+        $key = self::STATUS_KEYS[$status] ?? '';
+        if ($key !== '' && isset($tkLang[$key])) {
+            return (string) $tkLang[$key];
+        }
+        return '⚪ ' . $status;
+    }
+
+    public static function statusIcon(string $status): string
+    {
+        return match ($status) {
+            'close' => '🔒',
+            'Answered' => '✅',
+            'Pending' => '⏳',
+            'Customerresponse' => '🔵',
+            default => '🟢',
+        };
     }
 
     public static function isClosed(string $status): bool
@@ -185,7 +200,7 @@ final class MirzaTicketService
         $tracking = self::cleanTracking((string) ($data['tracking'] ?? '')) ?: self::newTracking();
         $idsupport = (string) ($data['idsupport'] ?? '');
         $iduser = (string) ($data['iduser'] ?? '');
-        $department = (string) ($data['name_departman'] ?? 'عمومی');
+        $department = (string) ($data['name_departman'] ?? '');
         $text = (string) ($data['text'] ?? '');
         $result = (string) ($data['result'] ?? '');
         $status = (string) ($data['status'] ?? 'Unseen');
@@ -284,7 +299,7 @@ final class MirzaTicketService
     public static function setStatus(PDO $pdo, string $tracking, string $status): bool
     {
         $tracking = self::cleanTracking($tracking);
-        if ($tracking === '' || !array_key_exists($status, self::STATUS_LABELS)) {
+        if ($tracking === '' || !array_key_exists($status, self::STATUS_KEYS)) {
             return false;
         }
         $stmt = $pdo->prepare("UPDATE support_message SET status = ? WHERE Tracking = ?");
@@ -405,11 +420,11 @@ final class MirzaTicketService
         return $counts;
     }
 
-    public static function snippet(string $text, int $len = 28): string
+    public static function snippet(string $text, int $len = 28, string $emptyLabel = '-'): string
     {
         $clean = trim((string) preg_replace('/\s+/u', ' ', strip_tags($text)));
         if ($clean === '') {
-            return 'بدون متن';
+            return $emptyLabel;
         }
         if (function_exists('mb_strlen') && mb_strlen($clean, 'UTF-8') > $len) {
             return mb_substr($clean, 0, $len, 'UTF-8') . '…';
@@ -420,31 +435,33 @@ final class MirzaTicketService
         return $clean;
     }
 
-    public static function formatThread(PDO $pdo, string $tracking, bool $forAdmin = false): string
+    public static function formatThread(PDO $pdo, string $tracking, bool $forAdmin = false, array $tkLang = []): string
     {
         $rows = self::getThread($pdo, $tracking);
         if (count($rows) === 0) {
-            return '⚠️ تیکت مورد نظر پیدا نشد.';
+            return (string) ($tkLang['notFound'] ?? 'Ticket not found.');
         }
         $head = $rows[0];
         $latest = $rows[count($rows) - 1];
         $meta = self::getMeta($tracking);
-        $subject = $meta['subject'] !== '' ? htmlspecialchars($meta['subject'], ENT_QUOTES, 'UTF-8') : 'بدون موضوع';
+        $subject = $meta['subject'] !== ''
+            ? htmlspecialchars($meta['subject'], ENT_QUOTES, 'UTF-8')
+            : (string) ($tkLang['noSubject'] ?? '-');
         $dept = htmlspecialchars((string) ($head['name_departman'] ?? ''), ENT_QUOTES, 'UTF-8');
-        $status = self::statusLabel((string) ($latest['status'] ?? 'Unseen'));
+        $status = self::statusLabel((string) ($latest['status'] ?? 'Unseen'), $tkLang);
 
-        $header = "🎫 <b>تیکت #{$tracking}</b>\n";
-        $header .= "📌 موضوع: {$subject}\n";
-        $header .= "🗂 بخش: {$dept}\n";
-        $header .= "📊 وضعیت: {$status}\n";
+        $header = sprintf((string) ($tkLang['title'] ?? '🎫 <b>#%s</b>'), $tracking) . "\n";
+        $header .= sprintf((string) ($tkLang['labelSubject'] ?? '%s'), $subject) . "\n";
+        $header .= sprintf((string) ($tkLang['labelDept'] ?? '%s'), $dept) . "\n";
+        $header .= sprintf((string) ($tkLang['labelStatus'] ?? '%s'), $status) . "\n";
         if ($forAdmin) {
-            $header .= "👤 شناسه کاربر: <code>" . htmlspecialchars((string) ($head['iduser'] ?? ''), ENT_QUOTES, 'UTF-8') . "</code>\n";
+            $header .= sprintf((string) ($tkLang['labelUserId'] ?? '<code>%s</code>'), htmlspecialchars((string) ($head['iduser'] ?? ''), ENT_QUOTES, 'UTF-8')) . "\n";
         }
         if (count($meta['media']) > 0) {
-            $header .= "📎 پیوست‌ها: " . count($meta['media']) . " فایل\n";
+            $header .= sprintf((string) ($tkLang['labelMediaCount'] ?? '%s'), count($meta['media'])) . "\n";
         }
         if (count($meta['reactions']) > 0) {
-            $header .= "✨ واکنش: " . implode(' ', $meta['reactions']) . "\n";
+            $header .= sprintf((string) ($tkLang['labelReactions'] ?? '%s'), implode(' ', $meta['reactions'])) . "\n";
         }
         $header .= "━━━━━━━━━━━━━━\n";
 
@@ -454,10 +471,10 @@ final class MirzaTicketService
             $uText = trim((string) ($row['text'] ?? ''));
             $aText = trim((string) ($row['result'] ?? ''));
             if ($uText !== '') {
-                $messages[] = "👤 <b>کاربر</b> (<i>{$t}</i>)\n" . htmlspecialchars($uText, ENT_QUOTES, 'UTF-8');
+                $messages[] = sprintf((string) ($tkLang['roleUser'] ?? '%s'), $t) . "\n" . htmlspecialchars($uText, ENT_QUOTES, 'UTF-8');
             }
             if ($aText !== '') {
-                $messages[] = "🛠 <b>پشتیبانی</b> (<i>{$t}</i>)\n" . htmlspecialchars($aText, ENT_QUOTES, 'UTF-8');
+                $messages[] = sprintf((string) ($tkLang['roleAdmin'] ?? '%s'), $t) . "\n" . htmlspecialchars($aText, ENT_QUOTES, 'UTF-8');
             }
         }
 
@@ -473,39 +490,41 @@ final class MirzaTicketService
         return $header . $body;
     }
 
-    public static function userTicketKeyboard(string $tracking, string $status, int $mediaCount): string
+    public static function userTicketKeyboard(string $tracking, string $status, int $mediaCount, array $tkLang = []): string
     {
         $rows = [];
         if (self::isClosed($status)) {
-            $rows[] = [['text' => '🔓 باز کردن مجدد تیکت', 'callback_data' => "tktoggle_{$tracking}"]];
+            $rows[] = [['text' => (string) ($tkLang['btnReopen'] ?? '🔓'), 'callback_data' => "tktoggle_{$tracking}"]];
         } else {
             $rows[] = [
-                ['text' => '✍️ پاسخ به تیکت', 'callback_data' => "tkreply_{$tracking}"],
-                ['text' => '🔒 بستن تیکت', 'callback_data' => "tktoggle_{$tracking}"],
+                ['text' => (string) ($tkLang['btnReply'] ?? '✍️'), 'callback_data' => "tkreply_{$tracking}"],
+                ['text' => (string) ($tkLang['btnClose'] ?? '🔒'), 'callback_data' => "tktoggle_{$tracking}"],
             ];
         }
         if ($mediaCount > 0) {
-            $rows[] = [['text' => "📎 مشاهده پیوست‌ها ({$mediaCount})", 'callback_data' => "tkmedia_{$tracking}"]];
+            $rows[] = [['text' => sprintf((string) ($tkLang['btnMediaList'] ?? '%s'), $mediaCount), 'callback_data' => "tkmedia_{$tracking}"]];
         }
-        $rows[] = [['text' => '↪️ بازگشت به تیکت‌های من', 'callback_data' => 'supporttickets']];
+        $rows[] = [['text' => (string) ($tkLang['btnBackMyList'] ?? '↪️'), 'callback_data' => 'supporttickets']];
         return json_encode(['inline_keyboard' => $rows], JSON_UNESCAPED_UNICODE);
     }
 
-    public static function adminTicketKeyboard(string $tracking, string $status, string $userId, int $mediaCount): string
+    public static function adminTicketKeyboard(string $tracking, string $status, string $userId, int $mediaCount, array $tkLang = []): string
     {
-        $toggleText = self::isClosed($status) ? '🔓 باز کردن تیکت' : '🔒 بستن تیکت';
+        $toggleText = self::isClosed($status)
+            ? (string) ($tkLang['btnReopenAdmin'] ?? '🔓')
+            : (string) ($tkLang['btnClose'] ?? '🔒');
         $rows = [
             [
-                ['text' => '✍️ پاسخ', 'callback_data' => "admtkreply_{$tracking}"],
+                ['text' => (string) ($tkLang['btnReplyShort'] ?? '✍️'), 'callback_data' => "admtkreply_{$tracking}"],
                 ['text' => $toggleText, 'callback_data' => "admtktoggle_{$tracking}"],
             ],
             [
-                ['text' => '🔄 تغییر وضعیت', 'callback_data' => "admtkstatusmenu_{$tracking}"],
-                ['text' => '👤 مدیریت کاربر', 'callback_data' => "manageuser_{$userId}"],
+                ['text' => (string) ($tkLang['btnStatus'] ?? '🔄'), 'callback_data' => "admtkstatusmenu_{$tracking}"],
+                ['text' => (string) ($tkLang['btnManageUser'] ?? '👤'), 'callback_data' => "manageuser_{$userId}"],
             ],
         ];
         if ($mediaCount > 0) {
-            $rows[] = [['text' => "📎 مشاهده پیوست‌ها ({$mediaCount})", 'callback_data' => "admtkmedia_{$tracking}"]];
+            $rows[] = [['text' => sprintf((string) ($tkLang['btnMediaList'] ?? '%s'), $mediaCount), 'callback_data' => "admtkmedia_{$tracking}"]];
         }
         $reactRow = [];
         foreach (self::REACTIONS as $idx => $emoji) {
@@ -513,22 +532,22 @@ final class MirzaTicketService
         }
         $rows[] = $reactRow;
         $rows[] = [
-            ['text' => '🗑 حذف تیکت', 'callback_data' => "admtkdel_{$tracking}"],
-            ['text' => '↪️ لیست تیکت‌ها', 'callback_data' => 'admtk_list_open_1'],
+            ['text' => (string) ($tkLang['btnDelete'] ?? '🗑'), 'callback_data' => "admtkdel_{$tracking}"],
+            ['text' => (string) ($tkLang['btnBackAdminList'] ?? '↪️'), 'callback_data' => 'admtk_list_open_1'],
         ];
         return json_encode(['inline_keyboard' => $rows], JSON_UNESCAPED_UNICODE);
     }
 
-    public static function adminNotificationKeyboard(string $tracking): string
+    public static function adminNotificationKeyboard(string $tracking, array $tkLang = []): string
     {
         return json_encode([
             'inline_keyboard' => [
                 [
-                    ['text' => '✍️ پاسخ', 'callback_data' => "admtkreply_{$tracking}"],
-                    ['text' => '🔒 بستن', 'callback_data' => "admtktoggle_{$tracking}"],
+                    ['text' => (string) ($tkLang['btnReplyShort'] ?? '✍️'), 'callback_data' => "admtkreply_{$tracking}"],
+                    ['text' => (string) ($tkLang['btnCloseShort'] ?? '🔒'), 'callback_data' => "admtktoggle_{$tracking}"],
                 ],
                 [
-                    ['text' => '👁 مشاهده کامل تیکت', 'callback_data' => "admtkview_{$tracking}"],
+                    ['text' => (string) ($tkLang['btnViewFull'] ?? '👁'), 'callback_data' => "admtkview_{$tracking}"],
                 ],
             ],
         ], JSON_UNESCAPED_UNICODE);

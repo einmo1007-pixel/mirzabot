@@ -60,6 +60,8 @@ try {
     fclose($fh);
 }
 
+$textbotlang = languagechange();
+$repLang = $textbotlang['Admin']['report'];
 $failed = [];
 foreach ($events as $event) {
     $type = (string) ($event['type'] ?? 'topup');
@@ -70,31 +72,31 @@ foreach ($events as $event) {
     $timeText = jdate('Y/m/d H:i', $ts);
 
     if ($type === 'buy') {
-        $text = "🛍 <b>خرید سرویس جدید</b>\n\n";
+        $text = $repLang['trustBuy'];
         if ($volume > 0) {
-            $text .= "💾 حجم: <code>{$volume} GB</code>\n";
+            $text .= sprintf($repLang['trustVolumeLine'], $volume);
         }
         if ($duration > 0) {
-            $text .= "📅 اعتبار: {$duration} روز\n";
+            $text .= sprintf($repLang['trustDurationLine'], $duration);
         }
-        $text .= "💰 مبلغ: {$amount} تومان\n";
-        $text .= "🕒 زمان: {$timeText}";
+        $text .= sprintf($repLang['trustAmountLine'], $amount);
+        $text .= sprintf($repLang['trustTimeLine'], $timeText);
     } elseif ($type === 'extend') {
-        $text = "♻️ <b>تمدید سرویس</b>\n\n";
+        $text = $repLang['trustExtend'];
         if ($volume > 0) {
-            $text .= "💾 حجم: <code>{$volume} GB</code>\n";
+            $text .= sprintf($repLang['trustVolumeLine'], $volume);
         }
         if ($duration > 0) {
-            $text .= "📅 اعتبار: {$duration} روز\n";
+            $text .= sprintf($repLang['trustDurationLine'], $duration);
         }
-        $text .= "💰 مبلغ: {$amount} تومان\n";
-        $text .= "🕒 زمان: {$timeText}";
+        $text .= sprintf($repLang['trustAmountLine'], $amount);
+        $text .= sprintf($repLang['trustTimeLine'], $timeText);
     } elseif ($type === 'extra_volume') {
-        $text = "➕ <b>خرید حجم اضافه</b>\n\n💾 حجم: <code>{$volume} GB</code>\n💰 مبلغ: {$amount} تومان\n🕒 زمان: {$timeText}";
+        $text = sprintf($repLang['trustExtraVolume'], $volume, $amount, $timeText);
     } elseif ($type === 'extra_time') {
-        $text = "⏳ <b>خرید زمان اضافه</b>\n\n📅 مدت: {$duration} روز\n💰 مبلغ: {$amount} تومان\n🕒 زمان: {$timeText}";
+        $text = sprintf($repLang['trustExtraTime'], $duration, $amount, $timeText);
     } else {
-        $text = "💳 <b>شارژ کیف پول</b>\n\n💰 مبلغ: {$amount} تومان\n🕒 زمان: {$timeText}";
+        $text = sprintf($repLang['trustTopup'], $amount, $timeText);
     }
 
     $resp = telegram('sendmessage', [

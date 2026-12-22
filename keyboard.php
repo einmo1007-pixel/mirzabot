@@ -245,7 +245,7 @@ $setting_panel = json_encode([
         [['text' => $textbotlang['keyboard']['activateWebPanel']], ['text' => $textbotlang['keyboard']['optimizeBot']]],
         [['text' => $textbotlang['keyboard']['setBotCommands']], ['text' => $textbotlang['keyboard']['apiToken']]],
         [['text' => $textbotlang['keyboard']['reWebhookAgentBots']], ['text' => $textbotlang['keyboard']['sessionTimeoutBtn']]],
-        [['text' => $textbotlang['keyboard']['trustChannelBtn'] ?? '📢 کانال اعتماد'], ['text' => $textbotlang['keyboard']['quickChargeBtn'] ?? '⚡️ مبالغ شارژ سریع']],
+        [['text' => $textbotlang['keyboard']['trustChannelBtn']], ['text' => $textbotlang['keyboard']['quickChargeBtn']]],
         [['text' => $textbotlang['Admin']['backAdminBtn']], ['text' => $textbotlang['Admin']['backMenuBtn']]]
     ],
     'resize_keyboard' => true
@@ -1118,7 +1118,7 @@ if ($setting['statussupportpv'] == "onpvsupport") {
                 ['text' => $textbotlang['keyboard']['sendMessageToSupport'], 'callback_data' => "support"],
             ],
             [
-                ['text' => '📋 تیکت‌های من', 'callback_data' => "supporttickets"],
+                ['text' => $textbotlang['keyboard']['myTicketsBtn'], 'callback_data' => "supporttickets"],
             ],
             [
                 ['text' => $textbotlang['keyboard']['backToMainMenu'], 'callback_data' => "backuser"]
@@ -1271,7 +1271,7 @@ $abangatewaykeyboard = json_encode([
 ]);
 $supportcenter = json_encode([
     'keyboard' => [
-        [['text' => $textbotlang['keyboard']['adminTicketsBtn'] ?? '🎫 مدیریت تیکت‌ها']],
+        [['text' => $textbotlang['keyboard']['adminTicketsBtn']]],
         [['text' => $textbotlang['keyboard']['setSupportId']]],
         [['text' => $textbotlang['keyboard']['addDepartment']], ['text' => $textbotlang['keyboard']['deleteDepartment']]],
         [['text' => $textbotlang['Admin']['backAdminBtn']], ['text' => $textbotlang['Admin']['backMenuBtn']]]

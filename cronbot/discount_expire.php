@@ -27,10 +27,11 @@ if ($removedCount > 0) {
     $setting = config_all('setting');
     $otherreport = config_get('topic', 'otherreport');
     if (strlen((string) ($setting['Channel_Report'] ?? '')) > 0 && intval($otherreport) > 0) {
+        $textbotlang = languagechange();
         telegram('sendmessage', [
             'chat_id' => $setting['Channel_Report'],
             'message_thread_id' => $otherreport,
-            'text' => sprintf("🧹 کدهای تخفیف منقضی‌شده حذف شدند.\n\nتعداد: <code>%d</code>", $removedCount),
+            'text' => sprintf($textbotlang['Admin']['report']['discountExpiredReport'], $removedCount),
             'parse_mode' => 'HTML',
         ]);
     }
