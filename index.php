@@ -3377,38 +3377,25 @@ $date = time();
         sendmessage($from_id, $textbotlang['users']['help']['disablehelp'], null, 'HTML');
         return;
     }
-    if ($setting['categoryhelp'] == "1") {
-        if ($datain == "helpbtns") {
-            Editmessagetext($from_id, $message_id, $textbotlang['users']['sell']['selectCategoryShort'], $json_list_helpـcategory, 'HTML');
-        } else {
-            sendmessage($from_id, $textbotlang['users']['sell']['selectCategoryShort'], $json_list_helpـcategory, 'HTML');
-        }
+    if ($datain == "helpbtns" && intval($message_id) > 0) {
+        Editmessagetext($from_id, $message_id, $textbotlang['users']['selectoption'], $json_list_helpـcategory, 'HTML');
     } else {
-        $helplist = select("help", "*", null, null, "fetchAll");
-        $helpidos = ['inline_keyboard' => []];
-        foreach ($helplist as $result) {
-            $helpidos['inline_keyboard'][] = [
-                ['text' => $result['name_os'], 'callback_data' => "helpos_{$result['id']}"]
-            ];
-        }
-        $helpidos['inline_keyboard'][] = [
-            ['text' => $textbotlang['textbot']['faq'], 'callback_data' => "fqQuestions"],
-        ];
-        if ($setting['linkappstatus'] == "1") {
-            $helpidos['inline_keyboard'][] = [
-                ['text' => $textbotlang['keyboard']['appDownloadLink'], 'callback_data' => "linkappdownlod"],
-            ];
-        }
-        $helpidos['inline_keyboard'][] = [
-            ['text' => $textbotlang['users']['backmenu'], 'callback_data' => "backuser"],
-        ];
-        $json_list_help = json_encode($helpidos, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{"inline_keyboard":[]}';
-        if ($datain == "helpbtns") {
-            Editmessagetext($from_id, $message_id, $textbotlang['users']['selectoption'], $json_list_help, 'HTML');
-        } else {
-            sendmessage($from_id, $textbotlang['users']['selectoption'], $json_list_help, 'HTML');
-        }
+        sendmessage($from_id, $textbotlang['users']['selectoption'], $json_list_helpـcategory, 'HTML');
     }
+} elseif ($datain == "helpctg_connect" || $datain == "helpctg_faq") {
+    $targetCat = $datain == "helpctg_faq" ? '__faq__' : '__connect__';
+    $helplist = select("help", "*", "category", $targetCat, "fetchAll") ?: [];
+    $helpidos = ['inline_keyboard' => []];
+    foreach ($helplist as $result) {
+        $helpidos['inline_keyboard'][] = [
+            ['text' => $result['name_os'], 'callback_data' => "helpos_{$result['id']}"]
+        ];
+    }
+    $helpidos['inline_keyboard'][] = [
+        ['text' => $textbotlang['users']['backmenu'], 'callback_data' => "helpbtns"],
+    ];
+    $json_list_help = json_encode($helpidos, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{"inline_keyboard":[]}';
+    Editmessagetext($from_id, $message_id, $textbotlang['users']['selectoption'], $json_list_help, 'HTML');
 } elseif (preg_match('/^helpctg_([0-9a-f]+)/', $datain, $dataget) || preg_match('/^helpctgoryـ(.*)/', $datain, $dataget)) {
     if (isset($helpCategoryMap) && isset($helpCategoryMap[$dataget[1]])) {
         $helpCategoryName = $helpCategoryMap[$dataget[1]];
@@ -3443,15 +3430,27 @@ $date = time();
         foreach (MirzaHelpService::getButtons(intval($helpid)) as $hBtn) {
             $helpBtnRows[] = [['text' => $hBtn['text'], 'url' => $hBtn['url']]];
         }
-        $helpBackCb = (strlen($helpdata['Media_os']) != 0) ? "helpbtn" : "helpbtns";
+        $hCat = trim((string) ($helpdata['category'] ?? ''));
+        if (strlen($helpdata['Media_os']) != 0) {
+            $helpBackCb = "helpbtn";
+        } elseif ($hCat === '__connect__') {
+            $helpBackCb = "helpctg_connect";
+        } elseif ($hCat === '__faq__') {
+            $helpBackCb = "helpctg_faq";
+        } else {
+            $helpBackCb = "helpbtns";
+        }
         $helpBtnRows[] = [['text' => $textbotlang['users']['status']['backinfo'], 'callback_data' => $helpBackCb]];
         $backinfoss = json_encode(['inline_keyboard' => $helpBtnRows], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{"inline_keyboard":[]}';
+        $helpBody = $hCat === '__faq__'
+            ? sprintf($textbotlang['Admin']['Help']['faqTitleFmt'], htmlspecialchars((string) $helpdata['name_os'], ENT_QUOTES, 'UTF-8'), (string) $helpdata['Description_os'])
+            : (string) $helpdata['Description_os'];
         if (strlen($helpdata['Media_os']) != 0) {
             if ($helpdata['type_Media_os'] == "video") {
                 telegram('sendvideo', [
                     'chat_id' => $from_id,
                     'video' => $helpdata['Media_os'],
-                    'caption' => $helpdata['Description_os'],
+                    'caption' => $helpBody,
                     'reply_markup' => $backinfoss,
                     'parse_mode' => "HTML"
                 ]);
@@ -3459,7 +3458,7 @@ $date = time();
                 telegram('sendDocument', [
                     'chat_id' => $from_id,
                     'document' => $helpdata['Media_os'],
-                    'caption' => $helpdata['Description_os'],
+                    'caption' => $helpBody,
                     'reply_markup' => $backinfoss,
                     'parse_mode' => "HTML"
                 ]);
@@ -3467,13 +3466,13 @@ $date = time();
                 telegram('sendphoto', [
                     'chat_id' => $from_id,
                     'photo' => $helpdata['Media_os'],
-                    'caption' => $helpdata['Description_os'],
+                    'caption' => $helpBody,
                     'reply_markup' => $backinfoss,
                     'parse_mode' => "HTML"
                 ]);
             }
         } else {
-            sendmessage($from_id, $helpdata['Description_os'], $backinfoss, 'HTML');
+            sendmessage($from_id, $helpBody, $backinfoss, 'HTML');
         }
     }
 } elseif ($text == $textbotlang['textbot']['support'] || $datain == "supportbtns" || $text == "/support") {
@@ -3820,17 +3819,6 @@ $date = time();
         sendmessage($head['iduser'], $textSendAdminToUser, $userReplyKb, 'HTML');
     }
     sendmessage($from_id, sprintf($tkLang['replySavedAdmin'], $tracking), null, 'HTML');
-} elseif ($datain == "fqQuestions") {
-    $faqBackKb = json_encode([
-        'inline_keyboard' => [
-            [['text' => $textbotlang['users']['status']['backinfo'], 'callback_data' => 'helpbtns']],
-        ]
-    ], JSON_UNESCAPED_UNICODE);
-    if (intval($message_id) > 0) {
-        Editmessagetext($from_id, $message_id, $textbotlang['textbot']['faqDesc'], $faqBackKb, 'HTML');
-    } else {
-        sendmessage($from_id, $textbotlang['textbot']['faqDesc'], $faqBackKb, 'HTML');
-    }
 } elseif ($text == $textbotlang['textbot']['accountWallet'] || $datain == "account" || $text == "/wallet") {
     $dateacc = jdate('Y/m/d');
     $current_time = time();

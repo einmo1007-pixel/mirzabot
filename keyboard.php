@@ -825,27 +825,45 @@ $list_card = [];
 $helpcwtgory = ['inline_keyboard' => []];
 $datahelp = [];
 $helpCategoryMap = [];
+$connectItems = [];
+$otherItems = [];
+$faqItems = [];
+$customCats = [];
 foreach ($helpRows as $result) {
     $catRaw = trim((string) ($result['category'] ?? ''));
-    if ($catRaw === '' || $catRaw === '0') {
-        $helpcwtgory['inline_keyboard'][] = [
-            ['text' => (string) $result['name_os'], 'callback_data' => "helpos_{$result['id']}"]
-        ];
-        continue;
+    if ($catRaw === '__connect__') {
+        $connectItems[] = $result;
+    } elseif ($catRaw === '__faq__') {
+        $faqItems[] = $result;
+    } elseif ($catRaw === '__other__' || $catRaw === '' || $catRaw === '0') {
+        $otherItems[] = $result;
+    } else {
+        if (!in_array($catRaw, $datahelp, true)) {
+            $datahelp[] = $catRaw;
+            $catId = dechex(crc32($catRaw));
+            $helpCategoryMap[$catId] = $catRaw;
+            $customCats[] = ['text' => $catRaw, 'callback_data' => "helpctg_{$catId}"];
+        }
     }
-    if (in_array($catRaw, $datahelp, true)) {
-        continue;
-    }
-    $datahelp[] = $catRaw;
-    $catId = dechex(crc32($catRaw));
-    $helpCategoryMap[$catId] = $catRaw;
+}
+if (count($connectItems) > 0) {
     $helpcwtgory['inline_keyboard'][] = [
-        ['text' => $catRaw, 'callback_data' => "helpctg_{$catId}"]
+        ['text' => $textbotlang['Admin']['Help']['secConnect'], 'callback_data' => 'helpctg_connect'],
     ];
 }
-$helpcwtgory['inline_keyboard'][] = [
-    ['text' => $textbotlang['textbot']['faq'], 'callback_data' => "fqQuestions"],
-];
+foreach ($customCats as $cBtn) {
+    $helpcwtgory['inline_keyboard'][] = [$cBtn];
+}
+foreach ($otherItems as $oItem) {
+    $helpcwtgory['inline_keyboard'][] = [
+        ['text' => (string) $oItem['name_os'], 'callback_data' => "helpos_{$oItem['id']}"],
+    ];
+}
+if (count($faqItems) > 0) {
+    $helpcwtgory['inline_keyboard'][] = [
+        ['text' => $textbotlang['Admin']['Help']['secFaq'], 'callback_data' => 'helpctg_faq'],
+    ];
+}
 if ($setting['linkappstatus'] == "1") {
     $helpcwtgory['inline_keyboard'][] = [
         ['text' => $textbotlang['keyboard']['appDownloadLink'], 'callback_data' => "linkappdownlod"],

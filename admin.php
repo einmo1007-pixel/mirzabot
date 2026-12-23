@@ -1042,7 +1042,7 @@ elseif ($datain == "systemsms") {
 } elseif ($text == $textbotlang['keyboard']['educationSection'] && $adminrulecheck['rule'] == "administrator") {
     sendmessage($from_id, $textbotlang['users']['selectoption'], $keyboardhelpadmin, 'HTML');
 } elseif ($text == $textbotlang['keyboard']['importDefaultHelp'] && $adminrulecheck['rule'] == "administrator") {
-    $res = MirzaHelpService::importDefaults($pdo, ($setting['categoryhelp'] ?? '0') == '1');
+    $res = MirzaHelpService::importDefaults($pdo, true);
     sendmessage($from_id, sprintf($textbotlang['users']['help']['importedResult'], $res['added'], $res['skipped']), $keyboardhelpadmin, 'HTML');
 } elseif (($text == $textbotlang['keyboard']['manageHelpButtons'] || $datain == 'hb_list') && $adminrulecheck['rule'] == "administrator") {
     $hLang = $textbotlang['users']['help'];
@@ -1290,14 +1290,20 @@ elseif ($datain == "systemsms") {
     $stmt = $pdo->prepare("INSERT IGNORE INTO help (name_os) VALUES (?)");
     $stmt->execute([$text]);
     update("user", "Processing_value", $text, "id", $from_id);
-    if ($setting['categoryhelp'] == "0") {
-        update("help", "category", "0", "name_os", $text);
-        sendmessage($from_id, $textbotlang['Admin']['Help']['getAddDesc'], $backadmin, 'HTML');
-        step('add_dec', $from_id);
-        return;
-    }
-    sendmessage($from_id, $textbotlang['Admin']['Help']['askCategoryName'], $backadmin, 'HTML');
+    $secKb = json_encode([
+        'inline_keyboard' => [
+            [['text' => $textbotlang['Admin']['Help']['secConnect'], 'callback_data' => 'helpsec_connect']],
+            [['text' => $textbotlang['Admin']['Help']['secOther'], 'callback_data' => 'helpsec_other']],
+            [['text' => $textbotlang['Admin']['Help']['secFaq'], 'callback_data' => 'helpsec_faq']],
+        ]
+    ], JSON_UNESCAPED_UNICODE);
+    sendmessage($from_id, $textbotlang['Admin']['Help']['askSection'], $secKb, 'HTML');
     step('getcatgoryhelp', $from_id);
+} elseif (preg_match('/^helpsec_(connect|other|faq)$/', $datain, $hSecM) && $adminrulecheck['rule'] == "administrator") {
+    $catVal = '__' . $hSecM[1] . '__';
+    update("help", "category", $catVal, "name_os", $user['Processing_value']);
+    Editmessagetext($from_id, $message_id, $textbotlang['Admin']['Help']['getAddDesc'], null, 'HTML');
+    step('add_dec', $from_id);
 } elseif ($user['step'] == "getcatgoryhelp") {
     update("help", "category", $text, "name_os", $user['Processing_value']);
     sendmessage($from_id, $textbotlang['Admin']['Help']['getAddDesc'], $backadmin, 'HTML');
@@ -4459,8 +4465,20 @@ if ($datain == "settimecornremove" && $adminrulecheck['rule'] == "administrator"
     sendmessage($from_id, $textbotlang['Admin']['Help']['nameUpdated'], $helpedit, 'HTML');
     step('home', $from_id);
 } elseif ($text == $textbotlang['keyboard']['editCategory'] && $adminrulecheck['rule'] == "administrator") {
-    sendmessage($from_id, $textbotlang['Admin']['Help']['askNewCategory'], $backadmin, 'HTML');
+    $secKb = json_encode([
+        'inline_keyboard' => [
+            [['text' => $textbotlang['Admin']['Help']['secConnect'], 'callback_data' => 'helpeditsec_connect']],
+            [['text' => $textbotlang['Admin']['Help']['secOther'], 'callback_data' => 'helpeditsec_other']],
+            [['text' => $textbotlang['Admin']['Help']['secFaq'], 'callback_data' => 'helpeditsec_faq']],
+        ]
+    ], JSON_UNESCAPED_UNICODE);
+    sendmessage($from_id, $textbotlang['Admin']['Help']['askSection'], $secKb, 'HTML');
     step('changecategoryhelp', $from_id);
+} elseif (preg_match('/^helpeditsec_(connect|other|faq)$/', $datain, $hEditSecM) && $adminrulecheck['rule'] == "administrator") {
+    update("help", "category", '__' . $hEditSecM[1] . '__', "name_os", $user['Processing_value']);
+    deletemessage($from_id, $message_id);
+    sendmessage($from_id, $textbotlang['Admin']['Help']['categoryUpdated'], $helpedit, 'HTML');
+    step('home', $from_id);
 } elseif ($user['step'] == "changecategoryhelp") {
     if (strlen($text) >= 150) {
         sendmessage($from_id, $textbotlang['Admin']['Help']['nameTooLong'], null, 'HTML');
