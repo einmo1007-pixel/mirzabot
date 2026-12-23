@@ -140,9 +140,9 @@ $keyboardPanel = json_encode([
             ['text' => $textbotlang['textbot']['discount'], 'callback_data' => "Discount"],
             ['text' => $textbotlang['textbot']['addBalance'], 'callback_data' => "Add_Balance"]
         ],
-        [
-            ['text' => $textbotlang['language']['changeButton'], 'callback_data' => "ّchange_language"],
-        ],
+        // [
+        //     ['text' => $textbotlang['language']['changeButton'], 'callback_data' => "ّchange_language"],
+        // ],
         [['text' => $textbotlang['users']['backbtn'], 'callback_data' => "backuser"]],
     ],
     'resize_keyboard' => true
@@ -1288,7 +1288,7 @@ $list_departman = ['inline_keyboard' => []];
         ];
     }
 $list_departman['inline_keyboard'][] = [
-    ['text' => $textbotlang['users']['backbtn'], 'callback_data' => "backuser"],
+    ['text' => $textbotlang['users']['backmenu'], 'callback_data' => "supportbtns"],
 ];
 $list_departman = json_encode($list_departman);
 $active_panell = json_encode([

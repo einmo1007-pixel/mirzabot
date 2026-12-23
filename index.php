@@ -583,13 +583,11 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
             ];
         }
     }
-    $pagination_buttons = [
-        [
-            'text' => $textbotlang['users']['page']['next'],
-            'callback_data' => 'next_page'
-        ],
-        ['text' => $textbotlang['users']['search']['title'], 'callback_data' => 'searchservice']
-    ];
+    $pagination_buttons = [];
+    if ($srvCounts['all'] > $items_per_page) {
+        $pagination_buttons[] = ['text' => $textbotlang['users']['page']['next'], 'callback_data' => 'next_page'];
+    }
+    $pagination_buttons[] = ['text' => $textbotlang['users']['search']['title'], 'callback_data' => 'searchservice'];
     $backuser = [
         [
             'text' => $textbotlang['keyboard']['backToMainMenu'],
@@ -1169,6 +1167,9 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     $statusremoveserveice = config_get('shop', "backserviecstatus");
     if (!in_array($status, ["active", "on_hold", "disabled", "Unknown"])) {
         $textinfo = sprintf($textbotlang['users']['status']['infoDetailed'], $status_var, $DataUserOut['username'], $nameloc['Service_location'], $nameloc['name_product'], $lastonline, $LastTraffic, $usedTrafficGb, $RemainingVolume, $Percent, $expirationDate, $day, $nameconfig);
+        if ($timeDiff < 0 || $day === 0 || $day === '0') {
+            $textinfo = preg_replace('/\s*\((?:0|[^)]*دیگر)\)/u', '', $textinfo);
+        }
 
         $keyboardsetting = [
             'inline_keyboard' => [
@@ -3889,7 +3890,8 @@ $date = time();
     if ($setting['verifybucodeuser'] == "onverify" and $setting['verifystart'] == "onverify") {
         $textinvite = sprintf($textbotlang['users']['affiliates']['referralLink'], $usernamebot, $user['codeInvitation']);
     }
-    $text_account = sprintf($textbotlang['users']['account']['info'], $from_id, $first_name, $user['codeInvitation'], $numberphone, $userjoin, $Balanceuser, $countorder, $countpayment, $user['affiliatescount'], $groupuser, $textscore, $textinvite, $dateacc, $timeacc);
+    $groupLine = (!empty($user['agent']) && $user['agent'] !== 'f') ? "\n🔖 گروه کاربری: " . $groupuser : "";
+    $text_account = sprintf($textbotlang['users']['account']['info'], $from_id, $Balanceuser, $countorder, $countpayment, $groupLine, $textscore, $textinvite);
     if ($datain == "account") {
         Editmessagetext($from_id, $message_id, $text_account, $keyboardPanel);
     } else {
@@ -5446,7 +5448,7 @@ $date = time();
         }
         if ($forappEnabled) {
             $inlineRows[] = [
-                ['text' => 'انصراف', 'callback_data' => "cancelforapp-" . $randomString]
+                ['text' => '❌ انصراف', 'callback_data' => "cancelforapp-" . $randomString]
             ];
         }
         $sendresidcart = !empty($inlineRows) ? json_encode(['inline_keyboard' => $inlineRows]) : null;
