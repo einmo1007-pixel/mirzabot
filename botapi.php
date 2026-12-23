@@ -177,10 +177,19 @@ function applyUserButtonStyles(&$datas)
     if (!empty($markup['inline_keyboard'])) {
         $cbList = json_encode($markup['inline_keyboard']);
         if (preg_match('/"callback_data":"(extend_|getconfig|changelink|changeloc|extra_volume|extra_time|change_note|transfer_|removeservice|product_|revokeservice|disable_|enable_)/', $cbList)) {
+            $changed = false;
             foreach ($markup['inline_keyboard'] as &$sRow) {
                 foreach ($sRow as &$sBtn) {
-                    if (is_array($sBtn) && !isset($sBtn['style']) && (($sBtn['callback_data'] ?? '') === 'backlist' || mb_strpos((string) ($sBtn['text'] ?? ''), 'بازگشت به لیست سرویس') !== false)) {
+                    if (!is_array($sBtn) || isset($sBtn['style'])) {
+                        continue;
+                    }
+                    $sCb = (string) ($sBtn['callback_data'] ?? '');
+                    $sTxt = (string) ($sBtn['text'] ?? '');
+                    if ($sCb === 'backlist' || $sCb === 'backuser' || mb_strpos($sTxt, 'بازگشت') !== false) {
                         $sBtn['style'] = 'danger';
+                        $changed = true;
+                    } elseif (mb_strpos($sTxt, 'جستجوی سریع') !== false) {
+                        $sBtn['style'] = 'primary';
                         $changed = true;
                     }
                 }
@@ -246,6 +255,13 @@ function applyUserButtonStyles(&$datas)
                     )
                 ) {
                     $style = 'success';
+                } elseif (
+                    mb_strpos($text, 'تیکت‌های من') !== false ||
+                    mb_strpos($text, 'تیکت های من') !== false ||
+                    mb_strpos($text, 'کپی لینک دعوت') !== false ||
+                    mb_strpos($text, 'کد هدیه') !== false
+                ) {
+                    $style = 'primary';
                 }
 
                 if ($style !== null) {
