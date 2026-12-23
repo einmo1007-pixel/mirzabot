@@ -174,31 +174,10 @@ function applyUserButtonStyles(&$datas)
         return;
     }
 
-    if (isset($markup['inline_keyboard']) && is_array($markup['inline_keyboard'])) {
-        foreach ($markup['inline_keyboard'] as $chkRow) {
-            if (!is_array($chkRow)) {
-                continue;
-            }
-            foreach ($chkRow as $chkBtn) {
-                $chkCb = isset($chkBtn['callback_data']) ? (string) $chkBtn['callback_data'] : '';
-                if (
-                    strpos($chkCb, 'extend_') === 0 ||
-                    strpos($chkCb, 'getconfig') === 0 ||
-                    strpos($chkCb, 'changelink') === 0 ||
-                    strpos($chkCb, 'changeloc') === 0 ||
-                    strpos($chkCb, 'extra_volume') === 0 ||
-                    strpos($chkCb, 'extra_time') === 0 ||
-                    strpos($chkCb, 'change_note') === 0 ||
-                    strpos($chkCb, 'transfer_') === 0 ||
-                    strpos($chkCb, 'removeservice') === 0 ||
-                    strpos($chkCb, 'product_') === 0 ||
-                    strpos($chkCb, 'revokeservice') === 0 ||
-                    strpos($chkCb, 'disable_') === 0 ||
-                    strpos($chkCb, 'enable_') === 0
-                ) {
-                    return;
-                }
-            }
+    if (!empty($markup['inline_keyboard'])) {
+        $cbList = json_encode($markup['inline_keyboard']);
+        if (preg_match('/"callback_data":"(extend_|getconfig|changelink|changeloc|extra_volume|extra_time|change_note|transfer_|removeservice|product_|revokeservice|disable_|enable_)/', $cbList)) {
+            return;
         }
     }
 
