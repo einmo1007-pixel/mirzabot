@@ -215,28 +215,19 @@ function applyUserButtonStyles(&$datas)
                 ) {
                     $style = 'danger';
                 } elseif (
-                    mb_strpos($text, 'پرداخت') !== false ||
-                    mb_strpos($text, 'تایید') !== false ||
-                    mb_strpos($text, 'تأیید') !== false ||
-                    mb_strpos($text, 'خرید') !== false ||
-                    mb_strpos($text, 'افزایش موجودی') !== false ||
-                    mb_strpos($text, 'تمدید') !== false ||
-                    mb_strpos($text, 'ثبت تیکت') !== false ||
-                    mb_strpos($text, 'دریافت') !== false
+                    $cb !== '' &&
+                    (
+                        mb_strpos($text, 'پرداخت') !== false ||
+                        mb_strpos($text, 'تایید') !== false ||
+                        mb_strpos($text, 'تأیید') !== false ||
+                        mb_strpos($text, 'خرید') !== false ||
+                        mb_strpos($text, 'افزایش موجودی') !== false ||
+                        mb_strpos($text, 'تمدید') !== false ||
+                        mb_strpos($text, 'ثبت تیکت') !== false ||
+                        mb_strpos($text, 'دریافت') !== false
+                    )
                 ) {
                     $style = 'success';
-                } elseif (
-                    mb_strpos($text, 'حساب کاربری') !== false ||
-                    mb_strpos($text, 'کیف پول') !== false ||
-                    mb_strpos($text, 'سرویس‌های من') !== false ||
-                    mb_strpos($text, 'سرویس های من') !== false ||
-                    mb_strpos($text, 'راهنما') !== false ||
-                    mb_strpos($text, 'پشتیبانی') !== false ||
-                    mb_strpos($text, 'تست رایگان') !== false ||
-                    mb_strpos($text, 'دعوت از دوستان') !== false ||
-                    mb_strpos($text, 'کد هدیه') !== false
-                ) {
-                    $style = 'primary';
                 }
 
                 if ($style !== null) {
