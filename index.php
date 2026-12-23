@@ -56,6 +56,18 @@ if (isset($chat_member))
     return;
 $first_name = sanitizeUserName($first_name);
 $setting = config_all('setting');
+
+function sendUserNoticeWithMenu($chatId, $noticeText, $menuKeyboard, $parseMode = 'HTML')
+{
+    global $setting, $textbotlang;
+    $isInline = (($setting['inlinebtnmain'] ?? '') === 'oninline');
+    if ($isInline && isset($textbotlang['users']['text_start']) && $noticeText !== $textbotlang['users']['text_start']) {
+        $res = sendmessage($chatId, $noticeText, null, $parseMode);
+        sendmessage($chatId, $textbotlang['users']['text_start'], $menuKeyboard, $parseMode);
+        return $res;
+    }
+    return sendmessage($chatId, $noticeText, $menuKeyboard, $parseMode);
+}
 $ManagePanel = new ManagePanel();
 $keyboard_check = json_decode($setting['keyboardmain'], true);
 if (is_array($keyboard_check) && preg_match('/[\x{600}-\x{6FF}\x{FB50}-\x{FDFF}]/u', $keyboard_check['keyboard'][0][0]['text'])) {
@@ -253,7 +265,7 @@ if (
     step('home', $from_id);
     $pdo->prepare("UPDATE user SET last_message_time = ?, message_count = '1' WHERE id = ?")->execute([time(), $from_id]);
     clearSelectCache('user');
-    sendmessage($from_id, $textbotlang['users']['sessionExpired'], $keyboard, 'html');
+    sendUserNoticeWithMenu($from_id, $textbotlang['users']['sessionExpired'], $keyboard, 'html');
     return;
 }
 #---------anti spam--------------#
@@ -305,7 +317,7 @@ if (strpos($text, "/start ") !== false && $user['step'] != "gettextSystemMessage
     if (!in_array($affiliatesid, ['start', "usertest", "test", "/start", "buy", "help"])) {
         isValidInvitationCode($setting, $from_id, $user['verify']);
         if (!check_active_btn($setting['keyboardmain'], "text_affiliates")) {
-            sendmessage($from_id, $textbotlang['users']['affiliates']['offaffiliates'], $keyboard, 'HTML');
+            sendUserNoticeWithMenu($from_id, $textbotlang['users']['affiliates']['offaffiliates'], $keyboard, 'HTML');
             return;
         }
         if (is_numeric($affiliatesid) && rowExists("user", "id", $affiliatesid)) {
@@ -356,7 +368,7 @@ if ($setting['roll_Status'] == "rolleon" && $user['roll_Status'] == 0 && ($text 
 }
 if ($text == $textbotlang['keyboard']['acceptRules'] or $datain == "acceptrule") {
     deletemessage($from_id, $message_id);
-    sendmessage($from_id, $textbotlang['users']['Rules'], $keyboard, 'html');
+    sendUserNoticeWithMenu($from_id, $textbotlang['users']['Rules'], $keyboard, 'html');
     $confrim = true;
     update("user", "roll_Status", $confrim, "id", $from_id);
     return;
@@ -852,11 +864,11 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     $DataUserOut = $ManagePanel->DataUser($marzban_list_get['name_panel'], $user['Processing_value']);
     if ($DataUserOut['status'] == "Unsuccessful") {
         if ($DataUserOut['msg'] == "User not found") {
-            sendmessage($from_id, $textbotlang['users']['status']['notUsernameGet'], $keyboard, 'html');
+            sendUserNoticeWithMenu($from_id, $textbotlang['users']['status']['notUsernameGet'], $keyboard, 'html');
             step('home', $from_id);
             return;
         }
-        sendmessage($from_id, $textbotlang['users']['status']['error'], $keyboard, 'html');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['status']['error'], $keyboard, 'html');
         step('home', $from_id);
         return;
     }
@@ -932,7 +944,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     }
     $keyboardinfo = json_encode($keyboardinfo);
     Editmessagetext($from_id, $message_id, $textbotlang['users']['status']['info'], $keyboardinfo);
-    sendmessage($from_id, $textbotlang['users']['selectoption'], $keyboard, 'html');
+    sendUserNoticeWithMenu($from_id, $textbotlang['users']['selectoption'], $keyboard, 'html');
     step('home', $from_id);
 } elseif (preg_match('/^product_(\w+)/', $datain, $dataget) || preg_match('/updateproduct_(\w+)/', $datain, $dataget) || $user['step'] == "getuseragnetservice" || $datain == "productcheckdata") {
     if ($user['step'] == "getuseragnetservice") {
@@ -1019,13 +1031,13 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     }
     $nameloc = $stmt->fetch(PDO::FETCH_ASSOC);
     if (!$nameloc) {
-        sendmessage($from_id, $textbotlang['users']['status']['infoUnavailable'], $keyboard, 'html');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['status']['infoUnavailable'], $keyboard, 'html');
         step('home', $from_id);
         return;
     }
     $username = $nameloc['id_invoice'];
     if (!in_array($nameloc['Status'], ['active', 'end_of_time', 'end_of_volume', 'sendedwarn', 'send_on_hold'])) {
-        sendmessage($from_id, $textbotlang['users']['status']['infoUnavailable'], $keyboard, 'html');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['status']['infoUnavailable'], $keyboard, 'html');
         step('home', $from_id);
         return;
     }
@@ -1038,13 +1050,13 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
         $DataUserOut = $ManagePanel->DataUser($nameloc['Service_location'], $nameloc['username']);
         if (isset($DataUserOut['msg']) && $DataUserOut['msg'] == "User not found") {
             update("invoice", "Status", "disabledn", "id_invoice", $nameloc['id_invoice']);
-            sendmessage($from_id, $textbotlang['users']['status']['userNotFound'], $keyboard, 'html');
+            sendUserNoticeWithMenu($from_id, $textbotlang['users']['status']['userNotFound'], $keyboard, 'html');
             step('home', $from_id);
             return;
         }
     }
     if ($DataUserOut['status'] == "Unsuccessful") {
-        sendmessage($from_id, $textbotlang['users']['status']['panelNotConnected'], $keyboard, 'html');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['status']['panelNotConnected'], $keyboard, 'html');
         step('home', $from_id);
         return;
     }
@@ -1801,14 +1813,14 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
         } else {
             $service_other = $stmt->fetch(PDO::FETCH_ASSOC);
             if ($service_other == false || !(is_string($service_other['value']) && is_array(json_decode($service_other['value'], true)))) {
-                sendmessage($from_id, $textbotlang['users']['extend']['planNotAvailable'], $keyboard, 'HTML');
+                sendUserNoticeWithMenu($from_id, $textbotlang['users']['extend']['planNotAvailable'], $keyboard, 'HTML');
                 return;
             }
             $service_other = json_decode($service_other['value'], true);
             $codeproduct = select("product", "code_product", "code_product", $service_other['code_product'], "select");
         }
         if ($codeproduct == false) {
-            sendmessage($from_id, $textbotlang['users']['extend']['planNotAvailable'], $keyboard, 'HTML');
+            sendUserNoticeWithMenu($from_id, $textbotlang['users']['extend']['planNotAvailable'], $keyboard, 'HTML');
             return;
         }
         $codeproduct = $codeproduct['code_product'];
@@ -1838,7 +1850,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
         $product = $stmt->fetch(PDO::FETCH_ASSOC);
     }
     if ($product == false) {
-        sendmessage($from_id, $textbotlang['users']['extend']['restartError'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['extend']['restartError'], $keyboard, 'HTML');
         return;
     }
     savedata("save", "time", $product['Service_time']);
@@ -1907,7 +1919,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     }
     if (intval($Checkcodesql) >= $SellDiscountlimit['useuser']) {
         $textoncode = strtr($textbotlang['users']['Discount']['useLimit'], ['{useuser}' => $SellDiscountlimit['useuser']]);
-        sendmessage($from_id, $textoncode, $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textoncode, $keyboard, 'HTML');
         step('home', $from_id);
         return;
     }
@@ -2291,7 +2303,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     $eextraprice = $marzban_list_get ? json_decode($marzban_list_get['priceextravolume'], true) : [];
     $extrapricevalue = $eextraprice[$user['agent']] ?? 0;
     if (!invoiceBelongsToUser($nameloc, $from_id) || intval($extrapricevalue) <= 0) {
-        sendmessage($from_id, $textbotlang['users']['sell']['purchaseError'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['sell']['purchaseError'], $keyboard, 'HTML');
         step('home', $from_id);
         return;
     }
@@ -2619,7 +2631,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
         if ($dataoutput['username'] == null) {
             addBalance($from_id, $Pricechange);
             $dataoutput['msg'] = json_encode($dataoutput['msg']);
-            sendmessage($from_id, $textbotlang['users']['sell']['errorConfig'], $keyboard, 'HTML');
+            sendUserNoticeWithMenu($from_id, $textbotlang['users']['sell']['errorConfig'], $keyboard, 'HTML');
             $texterros = sprintf($textbotlang['Admin']['reportgroup']['errorChangeLocation'], $dataoutput['msg'], $from_id, $username, $marzban_list_get['name_panel'], $marzban_list_get_new['name_panel']);
             if (strlen($setting['Channel_Report']) > 0) {
                 telegram('sendmessage', [
@@ -2636,7 +2648,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
         if ($dataoutput['username'] == null) {
             addBalance($from_id, $Pricechange);
             $dataoutput['msg'] = json_encode($dataoutput['msg']);
-            sendmessage($from_id, $textbotlang['users']['sell']['errorConfig'], $keyboard, 'HTML');
+            sendUserNoticeWithMenu($from_id, $textbotlang['users']['sell']['errorConfig'], $keyboard, 'HTML');
             $texterros = sprintf($textbotlang['Admin']['reportgroup']['errorChangeLocation'], $dataoutput['msg'], $from_id, $username, $marzban_list_get['name_panel'], $marzban_list_get_new['name_panel']);
             if (strlen($setting['Channel_Report']) > 0) {
                 telegram('sendmessage', [
@@ -2847,7 +2859,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     $eextraprice = $marzban_list_get ? json_decode($marzban_list_get['priceextratime'], true) : [];
     $extratimepricevalue = $eextraprice[$user['agent']] ?? 0;
     if (!invoiceBelongsToUser($nameloc, $from_id) || intval($extratimepricevalue) <= 0) {
-        sendmessage($from_id, $textbotlang['users']['sell']['purchaseError'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['sell']['purchaseError'], $keyboard, 'HTML');
         step('home', $from_id);
         return;
     }
@@ -3124,7 +3136,7 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
         step("home", $admin);
     }
     deletemessage($from_id, $message_id);
-    sendmessage($from_id, $textbotlang['users']['status']['sendrequestsremove'], $keyboard, 'html');
+    sendUserNoticeWithMenu($from_id, $textbotlang['users']['status']['sendrequestsremove'], $keyboard, 'html');
 } elseif (preg_match('/transfer_(\w+)/', $datain, $dataget)) {
     $id_invoice = $dataget[1];
     $nameloc = select("invoice", "*", "id_invoice", $id_invoice, "select");
@@ -3172,11 +3184,11 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     }
     $transferTo = $userdata['transfer_to'];
     if ($from_id == $transferTo) {
-        sendmessage($from_id, $textbotlang['users']['transfer']['notSendServiceYou'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['transfer']['notSendServiceYou'], $keyboard, 'HTML');
         return;
     }
     if (!rowExists("user", "id", $transferTo)) {
-        sendmessage($from_id, $textbotlang['users']['transfer']['notUserTrans'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['transfer']['notUserTrans'], $keyboard, 'HTML');
         return;
     }
     $id_invoice = $userdata['transfer_invoice'];
@@ -3311,7 +3323,7 @@ $date = time();
     $dataoutput = $ManagePanel->createUser($marzban_list_get['name_panel'], "usertest", $username_ac, $datac);
     if (!is_array($dataoutput) || empty($dataoutput['username'])) {
         $dataoutput['msg'] = json_encode($dataoutput['msg'] ?? $dataoutput ?? 'unknown error');
-        sendmessage($from_id, $textbotlang['users']['usertest']['errorcreat'], $keyboard, 'html');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['usertest']['errorcreat'], $keyboard, 'html');
         $texterros = sprintf($textbotlang['Admin']['reportgroup']['errorTestAccountCreate'], $dataoutput['msg'], $from_id, $username, $marzban_list_get['name_panel']);
         if (strlen($setting['Channel_Report']) > 0) {
             telegram('sendmessage', [
@@ -3363,7 +3375,7 @@ $date = time();
     }
     $sub_link_test = (!empty($dataoutput['subscription_url']) && filter_var($dataoutput['subscription_url'], FILTER_VALIDATE_URL)) ? $dataoutput['subscription_url'] : $output_config_link;
     sendMessageService($marzban_list_get, $dataoutput['configs'], $sub_link_test, $dataoutput['username'], $usertestinfo, $textcreatuser, $randomString, wireguard: $dataoutput['wireguard'] ?? []);
-    sendmessage($from_id, $textbotlang['users']['selectoption'], $keyboard, 'HTML');
+    sendUserNoticeWithMenu($from_id, $textbotlang['users']['selectoption'], $keyboard, 'HTML');
     step('home', $from_id);
     if (in_array(usernameMethodKey($marzban_list_get['MethodUsername']), ['customTextSequential', 'usernameSequential', 'numericIdSequential', 'agentCustomTextSequential'], true)) {
         $value = intval($user['number_username']) + 1;
@@ -3577,7 +3589,7 @@ $date = time();
     if (intval($message_id) > 0) {
         Editmessagetext($from_id, $message_id, $tkLang['canceled'], $cancelKb, 'HTML');
     } else {
-        sendmessage($from_id, $tkLang['canceled'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $tkLang['canceled'], $keyboard, 'HTML');
     }
 } elseif (preg_match('/^departman_(.*)$/', $datain, $dataget)) {
     $tkLang = $textbotlang['users']['support']['tickets'];
@@ -3680,13 +3692,13 @@ $date = time();
     $userdata = json_decode((string) $user['Processing_value'], true);
     if (!is_array($userdata) || empty($userdata['iddeparteman'])) {
         step("home", $from_id);
-        sendmessage($from_id, $textbotlang['users']['erroroccurred'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['erroroccurred'], $keyboard, 'HTML');
         return;
     }
     $departeman = select("departman", "*", "id", $userdata['iddeparteman'], "select");
     if (!is_array($departeman)) {
         step("home", $from_id);
-        sendmessage($from_id, $textbotlang['users']['erroroccurred'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['erroroccurred'], $keyboard, 'HTML');
         return;
     }
     $mediaItems = is_array($userdata['media'] ?? null) ? $userdata['media'] : [];
@@ -3799,7 +3811,7 @@ $date = time();
     $head = MirzaTicketService::addReply($pdo, $tracking, 'user', (string) $db_text, $mediaItems);
     step("home", $from_id);
     if (!$head) {
-        sendmessage($from_id, $tkLang['notFound'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $tkLang['notFound'], $keyboard, 'HTML');
         return;
     }
     $cap = sprintf($tkLang['mediaUserReplyCaption'], $tracking);
@@ -4188,13 +4200,13 @@ $date = time();
     $monthenumber = $dataget[1];
     $userdate = json_decode($user['Processing_value'], true);
     if (!is_array($userdate) || empty($userdate['name_panel'])) {
-        sendmessage($from_id, $textbotlang['users']['sell']['panelUnavailable'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['sell']['panelUnavailable'], $keyboard, 'HTML');
         step('home', $from_id);
         return;
     }
     $marzban_list_get = select("marzban_panel", "*", "name_panel", $userdate['name_panel'], "select");
     if (empty($marzban_list_get)) {
-        sendmessage($from_id, $textbotlang['users']['sell']['panelUnavailable'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['sell']['panelUnavailable'], $keyboard, 'HTML');
         step('home', $from_id);
         return;
     }
@@ -4307,7 +4319,7 @@ $date = time();
 } elseif ($user['step'] == "endstepuser" || $user['step'] == "endstepusers" || preg_match('/prodcutservice_(.*)/', $datain, $dataget) || $user['step'] == "getvolumecustomuser") {
     $userdate = json_decode($user['Processing_value'], true);
     if (!is_array($userdate) || empty($userdate['name_panel'])) {
-        sendmessage($from_id, $textbotlang['users']['sell']['panelUnavailable'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['sell']['panelUnavailable'], $keyboard, 'HTML');
         step('home', $from_id);
         return;
     }
@@ -4367,7 +4379,7 @@ $date = time();
         $info_product = $info_product->fetch(PDO::FETCH_ASSOC);
     }
     if (!isset($info_product['price_product'])) {
-        sendmessage($from_id, $textbotlang['users']['Balance']['confirmError'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['confirmError'], $keyboard, 'HTML');
         return;
     }
     $autoDiscRule = null;
@@ -4644,7 +4656,7 @@ $date = time();
             releaseDiscountCode($discountApplied, $from_id);
             $pdo->prepare("UPDATE invoice SET discount_code = NULL WHERE id_invoice = ?")->execute([$randomString]);
         }
-        sendmessage($from_id, $textbotlang['users']['sell']['errorConfig'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['sell']['errorConfig'], $keyboard, 'HTML');
         $texterros = sprintf($textbotlang['Admin']['reportgroup']['errorSubscriptionCreate'], $dataoutput['msg'], $from_id, $username, $marzban_list_get['name_panel']);
         if (strlen($setting['Channel_Report']) > 0) {
             telegram('sendmessage', [
@@ -4691,7 +4703,7 @@ $date = time();
     }
     $sub_link_buy = (!empty($dataoutput['subscription_url']) && filter_var($dataoutput['subscription_url'], FILTER_VALIDATE_URL)) ? $dataoutput['subscription_url'] : $output_config_link;
     sendMessageService($marzban_list_get, $dataoutput['configs'], $sub_link_buy, $dataoutput['username'], $Shoppinginfo, $textcreatuser, $randomString, wireguard: $dataoutput['wireguard'] ?? []);
-    sendmessage($from_id, $textbotlang['users']['selectoption'], $keyboard, 'HTML');
+    sendUserNoticeWithMenu($from_id, $textbotlang['users']['selectoption'], $keyboard, 'HTML');
     if (in_array(usernameMethodKey($marzban_list_get['MethodUsername']), ['customTextSequential', 'usernameSequential', 'numericIdSequential', 'agentCustomTextSequential'], true)) {
         $value = intval($user['number_username']) + 1;
         update("user", "number_username", $value, "id", $from_id);
@@ -4798,7 +4810,7 @@ $date = time();
     cancelPendingGatewayOrders($from_id);
     $userdate = json_decode($user['Processing_value'], true);
     if (!isset($userdate['name_panel'])) {
-        sendmessage($from_id, $textbotlang['users']['sell']['restartFromStart'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['sell']['restartFromStart'], $keyboard, 'HTML');
         return;
     }
     $stmt = $pdo->prepare("SELECT * FROM product WHERE code_product = :code_product AND (Location = :Location or Location = '/all') LIMIT 1");
@@ -4837,7 +4849,7 @@ $date = time();
     }
     if ($Checkcodesql >= $SellDiscountlimit['useuser']) {
         $textoncode = strtr($textbotlang['users']['Discount']['useLimit'], ['{useuser}' => $SellDiscountlimit['useuser']]);
-        sendmessage($from_id, $textoncode, $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textoncode, $keyboard, 'HTML');
         step('home', $from_id);
         return;
     }
@@ -5080,14 +5092,14 @@ $date = time();
     step('payments', $from_id);
 } elseif ($user['step'] == "payments" && $datain == "confirmandgetservice") {
     if (!ctype_digit((string) $user['Processing_value_four']) || intval($user['Processing_value_four']) < 1 || intval($user['Processing_value_four']) > 15) {
-        sendmessage($from_id, $textbotlang['common']['invalidInput'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['common']['invalidInput'], $keyboard, 'HTML');
         step('home', $from_id);
         return;
     }
     $user['Processing_value_four'] = intval($user['Processing_value_four']);
     $marzban_list_get = select("marzban_panel", "*", "name_panel", $user['Processing_value'], "select");
     if ($marzban_list_get == false || $marzban_list_get['status'] == "disable") {
-        sendmessage($from_id, $textbotlang['users']['sell']['panelUnavailable'], $keyboard, 'html');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['sell']['panelUnavailable'], $keyboard, 'html');
         step('home', $from_id);
         return;
     }
@@ -5219,7 +5231,7 @@ $date = time();
         if ($dataoutput['username'] == null) {
             addBalance($from_id, $single_price * (intval($user['Processing_value_four']) - $i));
             $dataoutput['msg'] = json_encode($dataoutput['msg']);
-            sendmessage($from_id, $textbotlang['users']['sell']['errorConfig'], $keyboard, 'HTML');
+            sendUserNoticeWithMenu($from_id, $textbotlang['users']['sell']['errorConfig'], $keyboard, 'HTML');
             $texterros = sprintf($textbotlang['Admin']['reportgroup']['errorBulkAccountCreate'], $dataoutput['msg'], $from_id, $username, $marzban_list_get['name_panel']);
             if (strlen($setting['Channel_Report']) > 0) {
                 telegram('sendmessage', [
@@ -5259,7 +5271,7 @@ $date = time();
         $sub_link_bulk = (!empty($dataoutput['subscription_url']) && filter_var($dataoutput['subscription_url'], FILTER_VALIDATE_URL)) ? $dataoutput['subscription_url'] : $output_config_link;
         sendMessageService($marzban_list_get, $dataoutput['configs'], $sub_link_bulk, $dataoutput['username'], $Shoppinginfo, $textcreatuser, $randomString, wireguard: $dataoutput['wireguard'] ?? []);
     }
-    sendmessage($from_id, $textbotlang['users']['selectoption'], $keyboard, 'HTML');
+    sendUserNoticeWithMenu($from_id, $textbotlang['users']['selectoption'], $keyboard, 'HTML');
     $balanceformatsell = number_format(select("user", "Balance", "id", $from_id, "select")['Balance'], 0);
     $balanceformatsellbefore = number_format($user['Balance'], 0);
     $count_service = $user['Processing_value_four'];
@@ -5379,7 +5391,7 @@ $date = time();
     if ($user['step'] == "get_step_payment_buy") {
         $pending_order = select("invoice", "*", "id_invoice", $user['Processing_value_one'], "select");
         if ($pending_order == false || $pending_order['Status'] != "unpaid") {
-            sendmessage($from_id, $textbotlang['users']['sell']['restartFromStart'], $keyboard, 'HTML');
+            sendUserNoticeWithMenu($from_id, $textbotlang['users']['sell']['restartFromStart'], $keyboard, 'HTML');
             step('home', $from_id);
             return;
         }
@@ -5387,7 +5399,7 @@ $date = time();
     } elseif ($user['step'] == "get_step_payment_service") {
         $pending_order = select("service_other", "*", "id", $user['Processing_value_one'], "select");
         if ($pending_order == false || $pending_order['status'] != "unpaid") {
-            sendmessage($from_id, $textbotlang['users']['sell']['restartFromStart'], $keyboard, 'HTML');
+            sendUserNoticeWithMenu($from_id, $textbotlang['users']['sell']['restartFromStart'], $keyboard, 'HTML');
             step('home', $from_id);
             return;
         }
@@ -5500,13 +5512,13 @@ $date = time();
             return;
         }
         deletemessage($from_id, $message_id);
-        sendmessage($from_id, $textbotlang['users']['Balance']['linkpayments'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['linkpayments'], $keyboard, 'HTML');
         $dateacc = date('Y/m/d H:i:s');
         $randomString = bin2hex(random_bytes(5));
         $pay = createPayaqayepardakht($user['Processing_value'], $randomString);
         if ($pay['status'] != "success") {
             $text_error = json_encode($pay);
-            sendmessage($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
+            sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
             step('home', $from_id);
             $ErrorsLinkPayment = sprintf($textbotlang['Admin']['reportgroup']['errorAqayePardakhtLink'], $text_error, $from_id, $username);
             if (strlen($setting['Channel_Report']) > 0) {
@@ -5550,12 +5562,12 @@ $date = time();
             return;
         }
         deletemessage($from_id, $message_id);
-        sendmessage($from_id, $textbotlang['users']['Balance']['linkpayments'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['linkpayments'], $keyboard, 'HTML');
         $randomString = bin2hex(random_bytes(5));
         $pay = createPayZarinpal($user['Processing_value'], $randomString);
         if ($pay['data']['code'] != 100) {
             $text_error = json_encode($pay['errors']);
-            sendmessage($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
+            sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
             step('home', $from_id);
             $ErrorsLinkPayment = sprintf($textbotlang['Admin']['reportgroup']['errorZarinpalLink'], $text_error, $from_id, $username);
             if (strlen($setting['Channel_Report']) > 0) {
@@ -5600,12 +5612,12 @@ $date = time();
             return;
         }
         deletemessage($from_id, $message_id);
-        sendmessage($from_id, $textbotlang['users']['Balance']['linkpayments'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['linkpayments'], $keyboard, 'HTML');
         $randomString = bin2hex(random_bytes(5));
         $pay = createPayVariza($user['Processing_value'], $randomString);
         if (!isset($pay['pay_url']) || empty($pay['pay_url'])) {
             $text_error = isset($pay['error']) ? $pay['error'] : json_encode($pay);
-            sendmessage($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
+            sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
             step('home', $from_id);
             $ErrorsLinkPayment = sprintf($textbotlang['Admin']['reportgroup']['errorPaymentLink3'], $text_error, $from_id, "Variza", $username);
             if (strlen($setting['Channel_Report']) > 0) {
@@ -5639,7 +5651,7 @@ $date = time();
     } elseif ($datain == "nowpayment") {
         $rates = rate_arze();
         if ($rates === null) {
-            sendmessage($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
+            sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
             step('home', $from_id);
             return;
         }
@@ -5656,7 +5668,7 @@ $date = time();
             return;
         }
         deletemessage($from_id, $message_id);
-        sendmessage($from_id, $textbotlang['users']['Balance']['linkpayments'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['linkpayments'], $keyboard, 'HTML');
         $dateacc = date('Y/m/d H:i:s');
         $randomString = bin2hex(random_bytes(5));
         $pay = nowPayments('invoice', $usdprice, $randomString, 'TopUp - ' . $from_id);
@@ -5666,7 +5678,7 @@ $date = time();
         $stmt->execute([$from_id, $randomString, $dateacc, $user['Processing_value'], $payment_Status, $Payment_Method, $pay['id']]);
         if (!isset($pay['id'])) {
             $text_error = json_encode($pay);
-            sendmessage($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
+            sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
             step('home', $from_id);
             $ErrorsLinkPayment = sprintf($textbotlang['Admin']['reportgroup']['errorCryptoLink2'], $text_error, $from_id, $username);
             if (strlen($setting['Channel_Report']) > 0) {
@@ -5696,7 +5708,7 @@ $date = time();
     } elseif ($datain == "iranpay1") {
         $rates = rate_arze();
         if ($rates === null || empty($rates['TRX']) || empty($rates['USD'])) {
-            sendmessage($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
+            sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
             step('home', $from_id);
             return;
         }
@@ -5713,7 +5725,7 @@ $date = time();
             return;
         }
         deletemessage($from_id, $message_id);
-        sendmessage($from_id, $textbotlang['users']['Balance']['linkpayments'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['linkpayments'], $keyboard, 'HTML');
         $dateacc = date('Y/m/d H:i:s');
         $randomString = bin2hex(random_bytes(5));
         $stmt = $pdo->prepare("INSERT INTO payment_report (id_user,id_order,time,price,payment_Status,Payment_Method) VALUES (?,?,?,?,?,?)");
@@ -5723,7 +5735,7 @@ $date = time();
         $pay = createInvoiceiranpay1($user['Processing_value'], $randomString);
         if ($pay['status'] != "100") {
             $text_error = $pay['message'];
-            sendmessage($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
+            sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
             step('home', $from_id);
             $ErrorsLinkPayment = sprintf($textbotlang['Admin']['reportgroup']['errorPaymentLink'], $text_error, $from_id, $Payment_Method, $username);
             if (strlen($setting['Channel_Report']) > 0) {
@@ -5760,7 +5772,7 @@ $date = time();
             return;
         }
         deletemessage($from_id, $message_id);
-        sendmessage($from_id, $textbotlang['users']['Balance']['linkpayments'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['linkpayments'], $keyboard, 'HTML');
         $dateacc = date('Y/m/d H:i:s');
         $randomString = bin2hex(random_bytes(5));
         $stmt = $pdo->prepare("INSERT INTO payment_report (id_user,id_order,time,price,payment_Status,Payment_Method) VALUES (?,?,?,?,?,?)");
@@ -5770,7 +5782,7 @@ $date = time();
         $payment = cubepay($randomString, $user['Processing_value'], $from_id);
         if (empty($payment['success'])) {
             $text_error = json_encode($payment);
-            sendmessage($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
+            sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
             step('home', $from_id);
             $ErrorsLinkPayment = sprintf($textbotlang['Admin']['reportgroup']['errorPaymentLink2'], $text_error, $from_id, $Payment_Method, $username);
             if (strlen($setting['Channel_Report']) > 0) {
@@ -5823,7 +5835,7 @@ $date = time();
         }
 
         deletemessage($from_id, $message_id);
-        sendmessage($from_id, $textbotlang['users']['Balance']['linkpayments'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['linkpayments'], $keyboard, 'HTML');
         $dateacc = date('Y/m/d H:i:s');
         $randomString = bin2hex(random_bytes(5));
 
@@ -5837,7 +5849,7 @@ $date = time();
         $pay = createPayiranpay4($user['Processing_value'], $randomString, $from_id);
         if (empty($pay['success']) || empty($pay['payment_link'])) {
             $text_error = json_encode($pay);
-            sendmessage($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
+            sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
             step('home', $from_id);
             $ErrorsLinkPayment = sprintf($textbotlang['Admin']['reportgroup']['errorPaymentLink3'], $text_error, $from_id, $Payment_Method, $username);
             if (strlen($setting['Channel_Report']) > 0) {
@@ -5881,7 +5893,7 @@ $date = time();
         }
         $rates = rate_arze();
         if ($rates === null) {
-            sendmessage($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
+            sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
             step('home', $from_id);
             return;
         }
@@ -5908,7 +5920,7 @@ $date = time();
         $paylink = createInvoice($trxprice);
         if (!$paylink['success']) {
             $text_error = $paylink['message'];
-            sendmessage($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
+            sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
             step('home', $from_id);
             $ErrorsLinkPayment = sprintf($textbotlang['Admin']['reportgroup']['errorPaymentLink3'], $text_error, $from_id, $Payment_Method, $username);
             if (strlen($setting['Channel_Report']) > 0) {
@@ -5939,7 +5951,7 @@ $date = time();
     } elseif ($datain == "digitaltron") {
         $rates = rate_arze();
         if ($rates === null) {
-            sendmessage($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
+            sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
             step('home', $from_id);
             return;
         }
@@ -5960,7 +5972,7 @@ $date = time();
             return;
         }
         deletemessage($from_id, $message_id);
-        sendmessage($from_id, $textbotlang['users']['Balance']['linkpayments'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['linkpayments'], $keyboard, 'HTML');
         $dateacc = date('Y/m/d H:i:s');
         $randomString = bin2hex(random_bytes(5));
         $stmt = $pdo->prepare("INSERT INTO payment_report (id_user,id_order,time,price,payment_Status,Payment_Method) VALUES (?,?,?,?,?,?)");
@@ -5984,14 +5996,14 @@ $date = time();
     } elseif ($datain == "tonoffline") {
         $rates = rate_arze(['USD', 'Ton']);
         if ($rates === null) {
-            sendmessage($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
+            sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
             step('home', $from_id);
             return;
         }
         $usd = $rates['USD'];
         $ton_rate_toman = $rates['Ton'];
         if (!$ton_rate_toman || $ton_rate_toman <= 0) {
-            sendmessage($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
+            sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
             step('home', $from_id);
             return;
         }
@@ -6009,7 +6021,7 @@ $date = time();
             return;
         }
         deletemessage($from_id, $message_id);
-        sendmessage($from_id, $textbotlang['users']['Balance']['linkpayments'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['linkpayments'], $keyboard, 'HTML');
         $dateacc = date('Y/m/d H:i:s');
         $randomString = bin2hex(random_bytes(5));
         $invoice = "{$user['Processing_value_tow']}|{$user['Processing_value_one']}";
@@ -6049,7 +6061,7 @@ $date = time();
     } elseif ($datain == "startelegrams") {
         $rates = rate_arze(['USD', 'Ton']);
         if ($rates === null) {
-            sendmessage($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
+            sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
             step('home', $from_id);
             return;
         }
@@ -6066,7 +6078,7 @@ $date = time();
             return;
         }
         deletemessage($from_id, $message_id);
-        sendmessage($from_id, $textbotlang['users']['Balance']['linkpayments'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['linkpayments'], $keyboard, 'HTML');
         $dateacc = date('Y/m/d H:i:s');
         $randomString = bin2hex(random_bytes(5));
         $stmt = $pdo->prepare("INSERT INTO payment_report (id_user,id_order,time,price,payment_Status,Payment_Method) VALUES (?,?,?,?,?,?)");
@@ -6088,7 +6100,7 @@ $date = time();
         ]);
         if ($straCreateLink['ok'] == false) {
             $text_error = json_encode($straCreateLink);
-            sendmessage($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
+            sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['errorLinkPayment'], $keyboard, 'HTML');
             step('home', $from_id);
             $ErrorsLinkPayment = sprintf($textbotlang['Admin']['reportgroup']['errorStarInvoice'], $text_error, $from_id, $Payment_Method, $username);
             if (strlen($setting['Channel_Report']) > 0) {
@@ -6144,7 +6156,7 @@ $date = time();
             'text' => 'پرداخت لغو شد.',
         ]);
     }
-    sendmessage($from_id, 'پرداخت لغو شد و به صفحه اصلی بازگشتید.', $keyboard, 'HTML');
+    sendUserNoticeWithMenu($from_id, 'پرداخت لغو شد و به صفحه اصلی بازگشتید.', $keyboard, 'HTML');
 } elseif (preg_match('/^sendresidcart-(.*)/', $datain, $dataget)) {
     $timefivemin = time() - 120;
     $timefivemin = date('Y/m/d H:i:s', intval($timefivemin));
@@ -6239,7 +6251,7 @@ $date = time();
     step('home', $from_id);
     $PaymentReport = select("payment_report", "*", "id_order", $user['Processing_value'], "select");
     if ($PaymentReport == false) {
-        sendmessage($from_id, $textbotlang['users']['Balance']['restartPurchaseOrPay'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['restartPurchaseOrPay'], $keyboard, 'HTML');
         return;
     }
     $Paymentusercount = select("payment_report", "*", "id_user", $PaymentReport['id_user'], "count");
@@ -6330,9 +6342,9 @@ $date = time();
         sendmessage($id_admin, $textsendrasid, $Confirm_pay, 'HTML');
     }
     if ($get_invoice) {
-        sendmessage($from_id, $textbotlang['users']['Balance']['sendReceiptAndConfig'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['sendReceiptAndConfig'], $keyboard, 'HTML');
     } else {
-        sendmessage($from_id, $textbotlang['users']['Balance']['sendReceipt'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['sendReceipt'], $keyboard, 'HTML');
     }
     update("payment_report", "payment_Status", "waiting", "id_order", $PaymentReport['id_order']);
     update("payment_report", "dec_not_confirmed", "$text $caption", "id_order", $PaymentReport['id_order']);
@@ -6365,7 +6377,7 @@ $date = time();
     $PaymentReport = select("payment_report", "*", "id_order", $user['Processing_value'], "select");
     $Paymentusercount = select("payment_report", "*", "id_user", $PaymentReport['id_user'], "count");
     if ($PaymentReport == false) {
-        sendmessage($from_id, $textbotlang['users']['Balance']['restartPurchaseOrPay'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['restartPurchaseOrPay'], $keyboard, 'HTML');
         return;
     }
     $Confirm_pay = json_encode([
@@ -6455,9 +6467,9 @@ $date = time();
         sendmessage($id_admin, $textsendrasid, $Confirm_pay, 'HTML');
     }
     if ($get_invoice) {
-        sendmessage($from_id, $textbotlang['users']['Balance']['sendReceiptAndConfig'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['sendReceiptAndConfig'], $keyboard, 'HTML');
     } else {
-        sendmessage($from_id, $textbotlang['users']['Balance']['sendReceipt'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['sendReceipt'], $keyboard, 'HTML');
     }
     update("payment_report", "payment_Status", "waiting", "id_order", $PaymentReport['id_order']);
     update("payment_report", "dec_not_confirmed", "$text $caption", "id_order", $PaymentReport['id_order']);
@@ -6472,15 +6484,15 @@ $date = time();
     step('home', $from_id);
     $PaymentReport = select("payment_report", "*", "id_order", $user['Processing_value']);
     if ($PaymentReport == false) {
-        sendmessage($from_id, $textbotlang['users']['infoFetchErrorRestart'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['infoFetchErrorRestart'], $keyboard, 'HTML');
         return;
     }
     if ($PaymentReport['payment_Status'] === 'paid') {
-        sendmessage($from_id, $textbotlang['users']['Balance']['alreadyConfirmed'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['alreadyConfirmed'], $keyboard, 'HTML');
         return;
     }
     if ($PaymentReport['payment_Status'] === 'expire') {
-        sendmessage($from_id, $textbotlang['users']['Balance']['transactionExpired'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['transactionExpired'], $keyboard, 'HTML');
         return;
     }
     $Confirm_pay = json_encode([
@@ -6502,7 +6514,7 @@ $date = time();
     $service_value = $service_order ? json_decode($service_order['value'], true) : [];
     if ($get_invoice) {
         $textsendrasid = sprintf($textbotlang['Admin']['reportgroup']['newPaymentService2'], $get_invoice['username'], $get_invoice['name_product'], $get_invoice['Volume'], $get_invoice['Service_time'], $first_name, $from_id, $from_id, $format_balance, $PaymentReport['id_order'], $username, $format_price_cart);
-        sendmessage($from_id, $textbotlang['users']['Balance']['sendReceiptAndConfig'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['sendReceiptAndConfig'], $keyboard, 'HTML');
     } elseif ($service_order && $service_order['type'] == "extend_user") {
         $usernamepanel = $service_order['username'];
         $service_other = $service_value;
@@ -6544,21 +6556,21 @@ $date = time();
             ]
         ]);
         $textsendrasid = sprintf($textbotlang['Admin']['reportgroup']['newPaymentRenew2'], $usernamepanel, $prodcut['name_product'], $first_name, $from_id, $from_id, $format_balance, $PaymentReport['id_order'], $username, $format_price_cart);
-        sendmessage($from_id, $textbotlang['users']['Balance']['receiptSentRenew'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['receiptSentRenew'], $keyboard, 'HTML');
     } elseif ($service_order && $service_order['type'] == "extra_user") {
         $usernamepanel = $service_order['username'];
         $volumes = $service_value['volume_value'];
         $textsendrasid = sprintf($textbotlang['Admin']['reportgroup']['newPaymentExtraVolume2'], $usernamepanel, $volumes, $first_name, $from_id, $from_id, $format_balance, $PaymentReport['id_order'], $username, $format_price_cart);
-        sendmessage($from_id, $textbotlang['users']['Balance']['receiptSentExtraVolume'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['receiptSentExtraVolume'], $keyboard, 'HTML');
     } elseif ($service_order && $service_order['type'] == "extra_time_user") {
         $usernamepanel = $service_order['username'];
         $time = $service_value['day'];
         $textsendrasid = sprintf($textbotlang['Admin']['reportgroup']['newPaymentExtraTime2'], $usernamepanel, $time, $first_name, $from_id, $from_id, $format_balance, $PaymentReport['id_order'], $username, $format_price_cart);
-        sendmessage($from_id, $textbotlang['users']['Balance']['receiptSentExtraTime'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['receiptSentExtraTime'], $keyboard, 'HTML');
     } else {
 
         $textsendrasid = sprintf($textbotlang['Admin']['reportgroup']['newPaymentBalance2'], $first_name, $from_id, $from_id, $format_balance, $PaymentReport['id_order'], $username, $format_price_cart);
-        sendmessage($from_id, $textbotlang['users']['Balance']['sendReceipt'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['sendReceipt'], $keyboard, 'HTML');
     }
     foreach ($admin_ids as $id_admin) {
         $adminrulecheck = select("admin", "*", "id_admin", $id_admin, "select");
@@ -6601,7 +6613,7 @@ $date = time();
     $stmt->execute();
     $Checkcodesql = $stmt->rowCount();
     if ($Checkcodesql != 0) {
-        sendmessage($from_id, $textbotlang['users']['Discount']['giftcodeonce'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['Discount']['giftcodeonce'], $keyboard, 'HTML');
         step('home', $from_id);
         return;
     }
@@ -6619,7 +6631,7 @@ $date = time();
     addBalance($from_id, $get_codesql['price']);
     step('home', $from_id);
     $text_balance_code = sprintf($textbotlang['users']['Discount']['giftcodesuccess'], $get_codesql['price']);
-    sendmessage($from_id, $text_balance_code, $keyboard, 'HTML');
+    sendUserNoticeWithMenu($from_id, $text_balance_code, $keyboard, 'HTML');
     $stmt = $pdo->prepare("INSERT INTO giftcodeconsumed (id_user, code) VALUES (:id_user, :code)");
     $stmt->execute([
         ':id_user' => $from_id,
@@ -6638,7 +6650,7 @@ $date = time();
     sendmessage($from_id, $textbotlang['textbot']['tariffListDesc'], null, 'HTML');
 } elseif ($datain == "colselist") {
     deletemessage($from_id, $message_id);
-    sendmessage($from_id, $textbotlang['users']['back'], $keyboard, 'HTML');
+    sendUserNoticeWithMenu($from_id, $textbotlang['users']['back'], $keyboard, 'HTML');
 } elseif ($text == $textbotlang['textbot']['affiliates'] || $datain == "affiliatesbtn") {
     if (!check_active_btn($setting['keyboardmain'], "text_affiliates")) {
         sendmessage($from_id, $textbotlang['users']['buttonDisabled'], null, 'HTML');
@@ -6714,22 +6726,22 @@ $date = time();
 } elseif ($datain == "get_gift_start") {
     $gift_status = select("affiliates", "*", null, null, "select");
     if ($gift_status['Discount'] == "offDiscountaffiliates") {
-        sendmessage($from_id, $textbotlang['users']['sectionDisabled'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['sectionDisabled'], $keyboard, 'HTML');
         return;
     }
     if (!rowExists("user", "id", $user['affiliates'])) {
-        sendmessage($from_id, $textbotlang['users']['affiliates']['notReferral'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['affiliates']['notReferral'], $keyboard, 'HTML');
         return;
     }
     $reagent = select("reagent_report", "*", "user_id", $from_id, "select");
     if (!$reagent) {
-        sendmessage($from_id, $textbotlang['users']['affiliates']['notReferral'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['affiliates']['notReferral'], $keyboard, 'HTML');
         return;
     }
     $claimGift = $pdo->prepare("UPDATE reagent_report SET get_gift = 1 WHERE user_id = ? AND get_gift = 0");
     $claimGift->execute([$from_id]);
     if ($claimGift->rowCount() !== 1) {
-        sendmessage($from_id, $textbotlang['users']['affiliates']['membershipGiftClaimed'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['affiliates']['membershipGiftClaimed'], $keyboard, 'HTML');
         return;
     }
     $reagent['get_gift'] = true;
@@ -6917,7 +6929,7 @@ $date = time();
     step('getmessageAsuser', $from_id);
     sendmessage($from_id, $textbotlang['Admin']['manageUser']['getTextResponse'], $backuser, 'HTML');
 } elseif ($user['step'] == "getmessageAsuser") {
-    sendmessage($from_id, $textbotlang['users']['support']['sendmessageadmin'], $keyboard, 'HTML');
+    sendUserNoticeWithMenu($from_id, $textbotlang['users']['support']['sendmessageadmin'], $keyboard, 'HTML');
     $Response = json_encode([
         'inline_keyboard' => [
             [
@@ -6989,11 +7001,11 @@ $date = time();
     step("getagentrequest", $from_id);
 } elseif ($user['step'] == "getagentrequest" && $text) {
     if (!deductBalance($user, intval($setting['agentreqprice']))) {
-        sendmessage($from_id, $textbotlang['users']['Balance']['notEnoughBalance'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['Balance']['notEnoughBalance'], $keyboard, 'HTML');
         step("home", $from_id);
         return;
     }
-    sendmessage($from_id, $textbotlang['users']['agent']['endrequest'], $keyboard, 'html');
+    sendUserNoticeWithMenu($from_id, $textbotlang['users']['agent']['endrequest'], $keyboard, 'html');
     step("home", $from_id);
     $stmt = $pdo->prepare("INSERT INTO requestagent (id, username, time, Description, status, type, price) VALUES (:id, :username, :time, :description, :status, :type, :price)");
     $status = "waiting";
@@ -7397,7 +7409,7 @@ $date = time();
         return;
     }
     if (strlen($text) > 150) {
-        sendmessage($from_id, $textbotlang['users']['note']['errorLongNote'], $keyboard, "html");
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['note']['errorLongNote'], $keyboard, "html");
         return;
     }
     $text = sanitizeUserName($text);
@@ -7452,7 +7464,7 @@ $date = time();
     ]);
     $prodcut = $stmt->fetch(PDO::FETCH_ASSOC);
     if ($prodcut == false) {
-        sendmessage($from_id, $textbotlang['users']['erroroccurred'], $keyboard, 'html');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['erroroccurred'], $keyboard, 'html');
         return;
     }
     $keyboardextend = json_encode([
@@ -7475,17 +7487,17 @@ $date = time();
     ]);
     $prodcut = $stmt->fetch(PDO::FETCH_ASSOC);
     if ($prodcut == false) {
-        sendmessage($from_id, $textbotlang['users']['extend']['renewalerror'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['extend']['renewalerror'], $keyboard, 'HTML');
         return;
     }
     $marzban_list_get = select("marzban_panel", "*", "name_panel", $user['Processing_value'], "select");
     $DataUserOut = $ManagePanel->DataUser($marzban_list_get['name_panel'], $usernamePanelExtends);
     if ($DataUserOut['status'] == "Unsuccessful") {
-        sendmessage($from_id, $textbotlang['users']['extend']['renewalerror'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['extend']['renewalerror'], $keyboard, 'HTML');
         return;
     }
     if ($marzban_list_get == false) {
-        sendmessage($from_id, $textbotlang['users']['extend']['renewalerror'], $keyboard, 'HTML');
+        sendUserNoticeWithMenu($from_id, $textbotlang['users']['extend']['renewalerror'], $keyboard, 'HTML');
         return;
     }
     if ($user['Balance'] < $prodcut['price_product'] && $user['agent'] != "n2") {
@@ -7567,7 +7579,7 @@ $date = time();
     $prodcut['price_product'] = number_format($prodcut['price_product']);
     $balanceformatsell = number_format(select("user", "Balance", "id", $from_id, "select")['Balance'], 0);
     $textextend = sprintf($textbotlang['users']['extend']['success2'], $usernamePanelExtends, $prodcut['name_product'], $prodcut['price_product']);
-    sendmessage($from_id, $textextend, $keyboard, 'HTML');
+    sendUserNoticeWithMenu($from_id, $textextend, $keyboard, 'HTML');
     $timejalali = jdate('Y/m/d H:i:s');
     $text_report = sprintf($textbotlang['Admin']['reportgroup']['renewalDetails'], $from_id, $username, $usernamePanelExtends, $first_name, $marzban_list_get['name_panel'], $prodcut['name_product'], $prodcut['Volume_constraint'], $prodcut['Service_time'], $prodcut['price_product'], $balanceformatsell, $timejalali);
     if (strlen($setting['Channel_Report']) > 0) {
@@ -7609,7 +7621,7 @@ $date = time();
     ]);
     Editmessagetext($from_id, $message_id, $textbotlang['language']['setSuccess'], $keyboard_back);
 } elseif ($text != "" && $Chat_type == "private" && !in_array($from_id, $admin_ids)) {
-    sendmessage($from_id, $textbotlang['users']['invalidCommand'], $keyboard, 'HTML');
+    sendUserNoticeWithMenu($from_id, $textbotlang['users']['invalidCommand'], $keyboard, 'HTML');
 }
 if (in_array($from_id, $admin_ids))
     require_once 'admin.php';
