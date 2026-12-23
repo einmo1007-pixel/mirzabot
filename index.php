@@ -5359,7 +5359,7 @@ $date = time();
         $chargeRows[] = $isRtlLang ? array_reverse($row) : $row;
     }
     $chargeRows[] = [['text' => $textbotlang['keyboard']['customChargeAmount'], 'callback_data' => 'Add_Balance_custom']];
-    $chargeRows[] = [['text' => $textbotlang['users']['status']['backinfo'], 'callback_data' => 'account']];
+    $chargeRows[] = [['text' => $textbotlang['users']['status']['backinfo'], 'callback_data' => 'Tariff_list']];
     $chargeKeyboard = json_encode(['inline_keyboard' => $chargeRows]);
     $promptTpl = $textbotlang['users']['Balance']['quickChargePrompt'] ?? $textbotlang['users']['Balance']['enterAmount'];
     Editmessagetext($from_id, $message_id, sprintf($promptTpl, $minbalance, $maxbalance), $chargeKeyboard, 'HTML');
@@ -6629,7 +6629,7 @@ $date = time();
     $bakinfos = json_encode([
         'inline_keyboard' => [
             [
-                ['text' => $textbotlang['users']['status']['backinfo'], 'callback_data' => "account"],
+                ['text' => $textbotlang['users']['status']['backinfo'], 'callback_data' => "Tariff_list"],
             ]
         ]
     ]);
