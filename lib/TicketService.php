@@ -12,7 +12,7 @@ final class MirzaTicketService
 
     public const REACTIONS = ['👍', '✅', '❤️', '👀'];
 
-    private static bool $tableReady = false;
+    private static bool $columnsReady = false;
 
     private static function db(): ?PDO
     {
@@ -20,37 +20,46 @@ final class MirzaTicketService
         if (!($pdo instanceof PDO)) {
             return null;
         }
-        if (!self::$tableReady) {
-            self::$tableReady = true;
-            $pdo->exec(
-                "CREATE TABLE IF NOT EXISTS ticket_meta (
-                    tracking VARCHAR(100) PRIMARY KEY,
-                    subject VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
-                    media LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
-                    reactions VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '[]',
-                    updated_at INT UNSIGNED NOT NULL DEFAULT 0
-                )"
-            );
+        if (!self::$columnsReady) {
+            self::$columnsReady = true;
+            try {
+                $cols = $pdo->query("SHOW COLUMNS FROM support_message")->fetchAll(PDO::FETCH_COLUMN) ?: [];
+                if (!in_array('subject', $cols, true)) {
+                    $pdo->exec("ALTER TABLE support_message ADD subject VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL");
+                }
+                if (!in_array('media', $cols, true)) {
+                    $pdo->exec("ALTER TABLE support_message ADD media LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL");
+                }
+                if (!in_array('reactions', $cols, true)) {
+                    $pdo->exec("ALTER TABLE support_message ADD reactions VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL");
+                }
+                $legacyTbl = $pdo->query("SHOW TABLES LIKE 'ticket_meta'")->fetchColumn();
+                if ($legacyTbl !== false) {
+                    $legacyRows = $pdo->query("SELECT tracking, subject, media, reactions FROM ticket_meta")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+                    $upd = $pdo->prepare("UPDATE support_message SET subject = ?, media = ?, reactions = ? WHERE Tracking = ?");
+                    foreach ($legacyRows as $lr) {
+                        $upd->execute([$lr['subject'] ?? '', $lr['media'] ?? '[]', $lr['reactions'] ?? '[]', $lr['tracking']]);
+                    }
+                    $pdo->exec("DROP TABLE IF EXISTS ticket_meta");
+                }
+            } catch (Throwable $e) {
+            }
             $legacy = dirname(__DIR__) . '/storage/private/ticket_meta.json';
             if (is_file($legacy)) {
                 $raw = @file_get_contents($legacy);
                 $decoded = is_string($raw) ? json_decode($raw, true) : null;
                 if (is_array($decoded) && count($decoded) > 0) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO ticket_meta (tracking, subject, media, reactions, updated_at)
-                         VALUES (?, ?, ?, ?, ?)"
-                    );
+                    $upd = $pdo->prepare("UPDATE support_message SET subject = ?, media = ?, reactions = ? WHERE Tracking = ?");
                     foreach ($decoded as $tk => $entry) {
                         $cleanTk = self::cleanTracking((string) $tk);
                         if ($cleanTk === '' || !is_array($entry)) {
                             continue;
                         }
-                        $ins->execute([
-                            $cleanTk,
+                        $upd->execute([
                             (string) ($entry['subject'] ?? ''),
                             json_encode(is_array($entry['media'] ?? null) ? $entry['media'] : [], JSON_UNESCAPED_UNICODE),
                             json_encode(is_array($entry['reactions'] ?? null) ? $entry['reactions'] : [], JSON_UNESCAPED_UNICODE),
-                            time(),
+                            $cleanTk,
                         ]);
                     }
                 }
@@ -105,7 +114,7 @@ final class MirzaTicketService
         if ($pdo === null) {
             return ['subject' => '', 'media' => [], 'reactions' => []];
         }
-        $stmt = $pdo->prepare("SELECT subject, media, reactions FROM ticket_meta WHERE tracking = ? LIMIT 1");
+        $stmt = $pdo->prepare("SELECT subject, media, reactions FROM support_message WHERE Tracking = ? ORDER BY id ASC LIMIT 1");
         $stmt->execute([$tracking]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!is_array($row)) {
@@ -136,12 +145,8 @@ final class MirzaTicketService
         } else {
             $subject = substr($subject, 0, 120);
         }
-        $stmt = $pdo->prepare(
-            "INSERT INTO ticket_meta (tracking, subject, media, reactions, updated_at)
-             VALUES (?, ?, '[]', '[]', ?)
-             ON DUPLICATE KEY UPDATE subject = VALUES(subject), updated_at = VALUES(updated_at)"
-        );
-        $stmt->execute([$tracking, $subject, time()]);
+        $stmt = $pdo->prepare("UPDATE support_message SET subject = ? WHERE Tracking = ?");
+        $stmt->execute([$subject, $tracking]);
     }
 
     public static function appendMedia(string $tracking, array $mediaItems): void
@@ -167,12 +172,8 @@ final class MirzaTicketService
             ];
         }
         $mediaJson = json_encode(array_slice($existing, -20), JSON_UNESCAPED_UNICODE);
-        $stmt = $pdo->prepare(
-            "INSERT INTO ticket_meta (tracking, subject, media, reactions, updated_at)
-             VALUES (?, '', ?, '[]', ?)
-             ON DUPLICATE KEY UPDATE media = VALUES(media), updated_at = VALUES(updated_at)"
-        );
-        $stmt->execute([$tracking, $mediaJson, time()]);
+        $stmt = $pdo->prepare("UPDATE support_message SET media = ? WHERE Tracking = ?");
+        $stmt->execute([$mediaJson, $tracking]);
     }
 
     public static function toggleReaction(string $tracking, string $emoji): array
@@ -193,12 +194,8 @@ final class MirzaTicketService
             $reactions[] = $emoji;
         }
         $reactJson = json_encode($reactions, JSON_UNESCAPED_UNICODE);
-        $stmt = $pdo->prepare(
-            "INSERT INTO ticket_meta (tracking, subject, media, reactions, updated_at)
-             VALUES (?, '', '[]', ?, ?)
-             ON DUPLICATE KEY UPDATE reactions = VALUES(reactions), updated_at = VALUES(updated_at)"
-        );
-        $stmt->execute([$tracking, $reactJson, time()]);
+        $stmt = $pdo->prepare("UPDATE support_message SET reactions = ? WHERE Tracking = ?");
+        $stmt->execute([$reactJson, $tracking]);
         return $reactions;
     }
 
@@ -212,7 +209,7 @@ final class MirzaTicketService
         if ($pdo === null) {
             return;
         }
-        $stmt = $pdo->prepare("DELETE FROM ticket_meta WHERE tracking = ?");
+        $stmt = $pdo->prepare("UPDATE support_message SET subject = NULL, media = NULL, reactions = NULL WHERE Tracking = ?");
         $stmt->execute([$tracking]);
     }
 

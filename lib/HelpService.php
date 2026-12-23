@@ -2,7 +2,7 @@
 
 final class MirzaHelpService
 {
-    private static bool $tableReady = false;
+    private static bool $columnReady = false;
 
     private static function db(): ?PDO
     {
@@ -10,41 +10,57 @@ final class MirzaHelpService
         if (!($pdo instanceof PDO)) {
             return null;
         }
-        if (!self::$tableReady) {
-            self::$tableReady = true;
-            $pdo->exec(
-                "CREATE TABLE IF NOT EXISTS help_buttons (
-                    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-                    help_id INT UNSIGNED NOT NULL,
-                    btn_text VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
-                    btn_url VARCHAR(2048) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
-                    sort_order INT UNSIGNED NOT NULL DEFAULT 0,
-                    INDEX idx_help_id (help_id)
-                )"
-            );
+        if (!self::$columnReady) {
+            self::$columnReady = true;
+            try {
+                $cols = $pdo->query("SHOW COLUMNS FROM help")->fetchAll(PDO::FETCH_COLUMN) ?: [];
+                if (!in_array('buttons', $cols, true)) {
+                    $pdo->exec("ALTER TABLE help ADD buttons LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL");
+                }
+                $legacyTbl = $pdo->query("SHOW TABLES LIKE 'help_buttons'")->fetchColumn();
+                if ($legacyTbl !== false) {
+                    $legacyRows = $pdo->query("SELECT help_id, btn_text, btn_url FROM help_buttons ORDER BY sort_order ASC, id ASC")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+                    $grouped = [];
+                    foreach ($legacyRows as $lr) {
+                        $hid = intval($lr['help_id'] ?? 0);
+                        $txt = trim((string) ($lr['btn_text'] ?? ''));
+                        $url = trim((string) ($lr['btn_url'] ?? ''));
+                        if ($hid > 0 && $txt !== '' && filter_var($url, FILTER_VALIDATE_URL)) {
+                            $grouped[$hid][] = ['text' => $txt, 'url' => $url];
+                        }
+                    }
+                    $upd = $pdo->prepare("UPDATE help SET buttons = ? WHERE id = ?");
+                    foreach ($grouped as $hid => $list) {
+                        $upd->execute([json_encode(array_slice($list, 0, 10), JSON_UNESCAPED_UNICODE), $hid]);
+                    }
+                    $pdo->exec("DROP TABLE IF EXISTS help_buttons");
+                }
+            } catch (Throwable $e) {
+            }
             $legacy = dirname(__DIR__) . '/storage/private/help_buttons.json';
             if (is_file($legacy)) {
                 $raw = @file_get_contents($legacy);
                 $decoded = is_string($raw) ? json_decode($raw, true) : null;
                 if (is_array($decoded) && count($decoded) > 0) {
-                    $ins = $pdo->prepare(
-                        "INSERT INTO help_buttons (help_id, btn_text, btn_url, sort_order)
-                         VALUES (?, ?, ?, ?)"
-                    );
+                    $upd = $pdo->prepare("UPDATE help SET buttons = ? WHERE id = ?");
                     foreach ($decoded as $hid => $rows) {
                         $helpId = intval($hid);
                         if ($helpId <= 0 || !is_array($rows)) {
                             continue;
                         }
-                        foreach (array_values($rows) as $ord => $row) {
+                        $clean = [];
+                        foreach ($rows as $row) {
                             if (!is_array($row)) {
                                 continue;
                             }
                             $txt = trim((string) ($row['text'] ?? ''));
                             $url = trim((string) ($row['url'] ?? ''));
                             if ($txt !== '' && filter_var($url, FILTER_VALIDATE_URL)) {
-                                $ins->execute([$helpId, $txt, $url, $ord]);
+                                $clean[] = ['text' => $txt, 'url' => $url];
                             }
+                        }
+                        if (count($clean) > 0) {
+                            $upd->execute([json_encode(array_slice($clean, 0, 10), JSON_UNESCAPED_UNICODE), $helpId]);
                         }
                     }
                 }
@@ -63,17 +79,25 @@ final class MirzaHelpService
         if ($pdo === null) {
             return [];
         }
-        $stmt = $pdo->prepare("SELECT id, btn_text, btn_url FROM help_buttons WHERE help_id = ? ORDER BY sort_order ASC, id ASC LIMIT 10");
+        $stmt = $pdo->prepare("SELECT buttons FROM help WHERE id = ? LIMIT 1");
         $stmt->execute([$helpId]);
+        $raw = $stmt->fetchColumn();
+        $rows = is_string($raw) && trim($raw) !== '' ? json_decode($raw, true) : null;
+        if (!is_array($rows)) {
+            return [];
+        }
         $valid = [];
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
-            $text = trim((string) ($row['btn_text'] ?? ''));
-            $url = trim((string) ($row['btn_url'] ?? ''));
+        foreach ($rows as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $text = trim((string) ($row['text'] ?? ''));
+            $url = trim((string) ($row['url'] ?? ''));
             if ($text !== '' && filter_var($url, FILTER_VALIDATE_URL)) {
-                $valid[] = ['id' => intval($row['id']), 'text' => $text, 'url' => $url];
+                $valid[] = ['text' => $text, 'url' => $url];
             }
         }
-        return $valid;
+        return array_slice($valid, 0, 10);
     }
 
     public static function addButton(int $helpId, string $text, string $url): bool
@@ -87,14 +111,13 @@ final class MirzaHelpService
         if ($pdo === null) {
             return false;
         }
-        $cntStmt = $pdo->prepare("SELECT COUNT(*) FROM help_buttons WHERE help_id = ?");
-        $cntStmt->execute([$helpId]);
-        $count = (int) $cntStmt->fetchColumn();
-        if ($count >= 10) {
+        $buttons = self::getButtons($helpId);
+        if (count($buttons) >= 10) {
             return false;
         }
-        $stmt = $pdo->prepare("INSERT INTO help_buttons (help_id, btn_text, btn_url, sort_order) VALUES (?, ?, ?, ?)");
-        $stmt->execute([$helpId, $text, $url, $count]);
+        $buttons[] = ['text' => $text, 'url' => $url];
+        $stmt = $pdo->prepare("UPDATE help SET buttons = ? WHERE id = ?");
+        $stmt->execute([json_encode($buttons, JSON_UNESCAPED_UNICODE), $helpId]);
         return true;
     }
 
@@ -108,12 +131,14 @@ final class MirzaHelpService
             return false;
         }
         $buttons = self::getButtons($helpId);
-        if (!isset($buttons[$index]['id'])) {
+        if (!isset($buttons[$index])) {
             return false;
         }
-        $stmt = $pdo->prepare("DELETE FROM help_buttons WHERE id = ? AND help_id = ?");
-        $stmt->execute([intval($buttons[$index]['id']), $helpId]);
-        return $stmt->rowCount() > 0;
+        array_splice($buttons, $index, 1);
+        $val = count($buttons) > 0 ? json_encode($buttons, JSON_UNESCAPED_UNICODE) : null;
+        $stmt = $pdo->prepare("UPDATE help SET buttons = ? WHERE id = ?");
+        $stmt->execute([$val, $helpId]);
+        return true;
     }
 
     public static function importDefaults(PDO $pdo, bool $useCategories = false): array

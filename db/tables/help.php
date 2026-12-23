@@ -7,9 +7,11 @@ return [
         Media_os varchar(5000) NOT NULL,
         type_Media_os varchar(500) NOT NULL,
         category TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
-        Description_os TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL
+        Description_os TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+        buttons LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL
         SQL,
     'columns' => [
         ['category', null, 'TEXT'],
+        ['buttons', null, 'LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL'],
     ],
 ];

@@ -27,7 +27,5 @@ return [
     'logs_api',
     'category',
     'reagent_report',
-    'ticket_meta',
-    'help_buttons',
     'auto_discounts',
 ];
