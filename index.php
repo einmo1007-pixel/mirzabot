@@ -470,19 +470,21 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
 } elseif ($text == "version") {
     sendmessage($from_id, file_get_contents('version'), null, 'html');
 } elseif ($text == $textbotlang['users']['backbtn'] || $datain == "backuser") {
+    $isInlineBack = ($setting['inlinebtnmain'] ?? '') == 'oninline';
+    $backText = $isInlineBack ? $textbotlang['users']['text_start'] : $textbotlang['users']['back'];
     $cbMsg = $update['callback_query']['message'] ?? [];
     $cbIsMedia = is_array($cbMsg) && (isset($cbMsg['photo']) || isset($cbMsg['video']) || isset($cbMsg['document']) || isset($cbMsg['animation']));
-    if ($datain == "backuser" && ($setting['inlinebtnmain'] ?? '') == 'oninline' && intval($message_id) > 0 && !$cbIsMedia) {
-        $editBackRes = Editmessagetext($from_id, $message_id, $textbotlang['users']['back'], $keyboard, 'HTML');
+    if ($datain == "backuser" && $isInlineBack && intval($message_id) > 0 && !$cbIsMedia) {
+        $editBackRes = Editmessagetext($from_id, $message_id, $backText, $keyboard, 'HTML');
         if (empty($editBackRes['ok'])) {
             deletemessage($from_id, $message_id);
-            sendmessage($from_id, $textbotlang['users']['back'], $keyboard, 'html');
+            sendmessage($from_id, $backText, $keyboard, 'html');
         }
     } else {
         if ($datain == "backuser" && intval($message_id) > 0) {
             deletemessage($from_id, $message_id);
         }
-        sendmessage($from_id, $textbotlang['users']['back'], $keyboard, 'html');
+        sendmessage($from_id, $backText, $keyboard, 'html');
     }
     step('home', $from_id);
     update("user", "Processing_value", "0", "id", $from_id);
@@ -3230,7 +3232,11 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
         } elseif ($user['step'] == "createusertest") {
             $location = $user['Processing_value_one'];
         } else {
-            sendmessage($from_id, $textbotlang['textbot']['selectLocation'], $list_marzban_usertest, 'html');
+            if ($datain == "usertestbtn" && intval($message_id) > 0) {
+                Editmessagetext($from_id, $message_id, $textbotlang['textbot']['selectLocation'], $list_marzban_usertest, 'HTML');
+            } else {
+                sendmessage($from_id, $textbotlang['textbot']['selectLocation'], $list_marzban_usertest, 'html');
+            }
             return;
         }
     }
