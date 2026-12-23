@@ -472,6 +472,12 @@ if ($user['joinchannel'] != "active") {
     }
 }
 if ($text == "/start" || $datain == "start" || $text == "start") {
+    if (($setting['inlinebtnmain'] ?? '') === 'oninline' && empty($datain)) {
+        $rmKbRes = sendmessage($from_id, "\xE2\x80\x8B", json_encode(['remove_keyboard' => true]), 'HTML');
+        if (!empty($rmKbRes['result']['message_id'])) {
+            deletemessage($from_id, $rmKbRes['result']['message_id']);
+        }
+    }
     sendmessage($from_id, $textbotlang['users']['text_start'], $keyboard, "html");
     update("user", "Processing_value", "0", "id", $from_id);
     update("user", "Processing_value_one", "0", "id", $from_id);
