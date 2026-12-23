@@ -177,6 +177,19 @@ function applyUserButtonStyles(&$datas)
     if (!empty($markup['inline_keyboard'])) {
         $cbList = json_encode($markup['inline_keyboard']);
         if (preg_match('/"callback_data":"(extend_|getconfig|changelink|changeloc|extra_volume|extra_time|change_note|transfer_|removeservice|product_|revokeservice|disable_|enable_)/', $cbList)) {
+            foreach ($markup['inline_keyboard'] as &$sRow) {
+                foreach ($sRow as &$sBtn) {
+                    if (is_array($sBtn) && !isset($sBtn['style']) && (($sBtn['callback_data'] ?? '') === 'backlist' || mb_strpos((string) ($sBtn['text'] ?? ''), 'بازگشت به لیست سرویس') !== false)) {
+                        $sBtn['style'] = 'danger';
+                        $changed = true;
+                    }
+                }
+                unset($sBtn);
+            }
+            unset($sRow);
+            if ($changed) {
+                $datas['reply_markup'] = $wasString ? json_encode($markup, JSON_UNESCAPED_UNICODE) : $markup;
+            }
             return;
         }
     }
