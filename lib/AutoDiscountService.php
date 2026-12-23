@@ -27,37 +27,6 @@ final class MirzaAutoDiscountService
                     created_at INT UNSIGNED NOT NULL DEFAULT 0
                 )"
             );
-            $legacy = dirname(__DIR__) . '/storage/private/auto_discounts.json';
-            if (is_file($legacy)) {
-                $raw = @file_get_contents($legacy);
-                $decoded = is_string($raw) ? json_decode($raw, true) : null;
-                if (is_array($decoded) && count($decoded) > 0) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO auto_discounts
-                         (id, name, percent, agent, panel, product, min_price, days, expires_at, active, created_at)
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-                    );
-                    foreach ($decoded as $entry) {
-                        if (!is_array($entry) || empty($entry['id'])) {
-                            continue;
-                        }
-                        $ins->execute([
-                            substr((string) $entry['id'], 0, 32),
-                            (string) ($entry['name'] ?? ''),
-                            max(1, min(99, intval($entry['percent'] ?? 10))),
-                            (string) ($entry['agent'] ?? 'allusers'),
-                            (string) ($entry['panel'] ?? 'all'),
-                            (string) ($entry['product'] ?? 'all'),
-                            max(0, intval($entry['min_price'] ?? 0)),
-                            json_encode(self::normalizeDays($entry['days'] ?? [])),
-                            max(0, intval($entry['expires_at'] ?? 0)),
-                            !empty($entry['active']) ? 1 : 0,
-                            max(0, intval($entry['created_at'] ?? time())),
-                        ]);
-                    }
-                }
-                @unlink($legacy);
-            }
         }
         return $pdo;
     }

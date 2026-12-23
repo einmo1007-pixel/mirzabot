@@ -42,55 +42,7 @@ final class MirzaHelpService
                 $seed->execute(['__connect__', 'آموزش‌های اتصال', 10, 1]);
                 $seed->execute(['__other__', 'سایر آموزش‌ها', 20, 0]);
                 $seed->execute(['__faq__', 'سوالات متداول', 30, 1]);
-
-                $legacyTbl = $pdo->query("SHOW TABLES LIKE 'help_buttons'")->fetchColumn();
-                if ($legacyTbl !== false) {
-                    $legacyRows = $pdo->query("SELECT help_id, btn_text, btn_url FROM help_buttons ORDER BY sort_order ASC, id ASC")->fetchAll(PDO::FETCH_ASSOC) ?: [];
-                    $grouped = [];
-                    foreach ($legacyRows as $lr) {
-                        $hid = intval($lr['help_id'] ?? 0);
-                        $txt = trim((string) ($lr['btn_text'] ?? ''));
-                        $url = trim((string) ($lr['btn_url'] ?? ''));
-                        if ($hid > 0 && $txt !== '' && filter_var($url, FILTER_VALIDATE_URL)) {
-                            $grouped[$hid][] = ['text' => $txt, 'url' => $url];
-                        }
-                    }
-                    $upd = $pdo->prepare("UPDATE help SET buttons = ? WHERE id = ?");
-                    foreach ($grouped as $hid => $list) {
-                        $upd->execute([json_encode(array_slice($list, 0, 10), JSON_UNESCAPED_UNICODE), $hid]);
-                    }
-                    $pdo->exec("DROP TABLE IF EXISTS help_buttons");
-                }
             } catch (Throwable $e) {
-            }
-            $legacy = dirname(__DIR__) . '/storage/private/help_buttons.json';
-            if (is_file($legacy)) {
-                $raw = @file_get_contents($legacy);
-                $decoded = is_string($raw) ? json_decode($raw, true) : null;
-                if (is_array($decoded) && count($decoded) > 0) {
-                    $upd = $pdo->prepare("UPDATE help SET buttons = ? WHERE id = ?");
-                    foreach ($decoded as $hid => $rows) {
-                        $helpId = intval($hid);
-                        if ($helpId <= 0 || !is_array($rows)) {
-                            continue;
-                        }
-                        $clean = [];
-                        foreach ($rows as $row) {
-                            if (!is_array($row)) {
-                                continue;
-                            }
-                            $txt = trim((string) ($row['text'] ?? ''));
-                            $url = trim((string) ($row['url'] ?? ''));
-                            if ($txt !== '' && filter_var($url, FILTER_VALIDATE_URL)) {
-                                $clean[] = ['text' => $txt, 'url' => $url];
-                            }
-                        }
-                        if (count($clean) > 0) {
-                            $upd->execute([json_encode(array_slice($clean, 0, 10), JSON_UNESCAPED_UNICODE), $helpId]);
-                        }
-                    }
-                }
-                @unlink($legacy);
             }
         }
         return $pdo;
@@ -415,6 +367,7 @@ final class MirzaHelpService
         }
 
         $checkStmt = $pdo->prepare("SELECT id FROM help WHERE name_os = ? LIMIT 1");
+        $updateCatStmt = $pdo->prepare("UPDATE help SET category = ?, sort_order = ? WHERE id = ?");
         $insertStmt = $pdo->prepare(
             "INSERT INTO help (name_os, Media_os, Description_os, type_Media_os, category, sort_order, active)
              VALUES (?, '', ?, '', ?, ?, 1)"
@@ -431,14 +384,16 @@ final class MirzaHelpService
             if ($name === '') {
                 continue;
             }
+            $cat = $useCategories ? (string) ($item['category'] ?? '__other__') : '__other__';
+            $ord = ($idx + 1) * 10;
             $checkStmt->execute([$name]);
             $existingId = $checkStmt->fetchColumn();
             if ($existingId !== false) {
+                $updateCatStmt->execute([$cat, $ord, intval($existingId)]);
                 $skipped++;
                 continue;
             }
-            $cat = $useCategories ? (string) ($item['category'] ?? '__other__') : '__other__';
-            $insertStmt->execute([$name, $desc, $cat, ($idx + 1) * 10]);
+            $insertStmt->execute([$name, $desc, $cat, $ord]);
             $newId = (int) $pdo->lastInsertId();
             if ($newId > 0 && !empty($item['buttons']) && is_array($item['buttons'])) {
                 foreach ($item['buttons'] as $btn) {

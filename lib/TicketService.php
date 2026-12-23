@@ -33,37 +33,7 @@ final class MirzaTicketService
                 if (!in_array('reactions', $cols, true)) {
                     $pdo->exec("ALTER TABLE support_message ADD reactions VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL");
                 }
-                $legacyTbl = $pdo->query("SHOW TABLES LIKE 'ticket_meta'")->fetchColumn();
-                if ($legacyTbl !== false) {
-                    $legacyRows = $pdo->query("SELECT tracking, subject, media, reactions FROM ticket_meta")->fetchAll(PDO::FETCH_ASSOC) ?: [];
-                    $upd = $pdo->prepare("UPDATE support_message SET subject = ?, media = ?, reactions = ? WHERE Tracking = ?");
-                    foreach ($legacyRows as $lr) {
-                        $upd->execute([$lr['subject'] ?? '', $lr['media'] ?? '[]', $lr['reactions'] ?? '[]', $lr['tracking']]);
-                    }
-                    $pdo->exec("DROP TABLE IF EXISTS ticket_meta");
-                }
             } catch (Throwable $e) {
-            }
-            $legacy = dirname(__DIR__) . '/storage/private/ticket_meta.json';
-            if (is_file($legacy)) {
-                $raw = @file_get_contents($legacy);
-                $decoded = is_string($raw) ? json_decode($raw, true) : null;
-                if (is_array($decoded) && count($decoded) > 0) {
-                    $upd = $pdo->prepare("UPDATE support_message SET subject = ?, media = ?, reactions = ? WHERE Tracking = ?");
-                    foreach ($decoded as $tk => $entry) {
-                        $cleanTk = self::cleanTracking((string) $tk);
-                        if ($cleanTk === '' || !is_array($entry)) {
-                            continue;
-                        }
-                        $upd->execute([
-                            (string) ($entry['subject'] ?? ''),
-                            json_encode(is_array($entry['media'] ?? null) ? $entry['media'] : [], JSON_UNESCAPED_UNICODE),
-                            json_encode(is_array($entry['reactions'] ?? null) ? $entry['reactions'] : [], JSON_UNESCAPED_UNICODE),
-                            $cleanTk,
-                        ]);
-                    }
-                }
-                @unlink($legacy);
             }
         }
         return $pdo;
