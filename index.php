@@ -3398,20 +3398,11 @@ $date = time();
         $targetCat = $datain == "helpctg_faq" ? '__faq__' : '__connect__';
     }
     $helplist = MirzaHelpService::getItemsByCategory($targetCat, true);
-    $helpBtns = [];
-    foreach ($helplist as $result) {
-        $helpBtns[] = ['text' => $result['name_os'], 'callback_data' => "helpos_{$result['id']}"];
-    }
-    $isRtlHelp = in_array(strtolower((string) ($user['lang'] ?? 'fa')), ['fa', 'ar'], true);
     $helpidos = ['inline_keyboard' => []];
-    if ($targetCat === '__faq__') {
-        foreach ($helpBtns as $hBtn) {
-            $helpidos['inline_keyboard'][] = [$hBtn];
-        }
-    } else {
-        foreach (array_chunk($helpBtns, 2) as $hPair) {
-            $helpidos['inline_keyboard'][] = $isRtlHelp ? array_reverse($hPair) : $hPair;
-        }
+    foreach ($helplist as $result) {
+        $helpidos['inline_keyboard'][] = [
+            ['text' => $result['name_os'], 'callback_data' => "helpos_{$result['id']}"],
+        ];
     }
     $helpidos['inline_keyboard'][] = [
         ['text' => $textbotlang['users']['backmenu'], 'callback_data' => "helpbtns"],

@@ -249,18 +249,6 @@ final class MirzaHelpService
                 }
                 $byCat[$cRaw][] = $item;
             }
-            $isRtl = in_array(strtolower((string) ($GLOBALS['user']['lang'] ?? 'fa')), ['fa', 'ar'], true);
-            $flushChunk = static function (array &$target, array &$buf) use ($isRtl): void {
-                if (count($buf) === 0) {
-                    return;
-                }
-                foreach (array_chunk($buf, 2) as $pair) {
-                    $target[] = $isRtl ? array_reverse($pair) : $pair;
-                }
-                $buf = [];
-            };
-            $catBuf = [];
-            $directBuf = [];
             foreach ($cats as $cat) {
                 $slug = $cat['slug'];
                 $items = $byCat[$slug] ?? [];
@@ -268,22 +256,13 @@ final class MirzaHelpService
                     continue;
                 }
                 if ($cat['grouped']) {
-                    $flushChunk($rows, $directBuf);
-                    $catBuf[] = ['text' => self::categoryLabel($cat, $helpLang), 'callback_data' => 'helpctg_id_' . $cat['id']];
-                } elseif ($slug === '__faq__') {
-                    $flushChunk($rows, $catBuf);
-                    $flushChunk($rows, $directBuf);
+                    $rows[] = [['text' => self::categoryLabel($cat, $helpLang), 'callback_data' => 'helpctg_id_' . $cat['id']]];
+                } else {
                     foreach ($items as $it) {
                         $rows[] = [['text' => (string) $it['name_os'], 'callback_data' => 'helpos_' . $it['id']]];
                     }
-                } else {
-                    $flushChunk($rows, $catBuf);
-                    foreach ($items as $it) {
-                        $directBuf[] = ['text' => (string) $it['name_os'], 'callback_data' => 'helpos_' . $it['id']];
-                    }
                 }
             }
-            $flushChunk($rows, $catBuf);
             foreach ($byCat as $cSlug => $items) {
                 if (in_array($cSlug, $knownSlugs, true)) {
                     continue;
@@ -292,10 +271,9 @@ final class MirzaHelpService
                     continue;
                 }
                 foreach ($items as $it) {
-                    $directBuf[] = ['text' => (string) $it['name_os'], 'callback_data' => 'helpos_' . $it['id']];
+                    $rows[] = [['text' => (string) $it['name_os'], 'callback_data' => 'helpos_' . $it['id']]];
                 }
             }
-            $flushChunk($rows, $directBuf);
         }
         if (($setting['linkappstatus'] ?? '0') == '1') {
             $rows[] = [['text' => $textbotlang['keyboard']['appDownloadLink'], 'callback_data' => 'linkappdownlod']];
