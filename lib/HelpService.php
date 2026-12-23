@@ -2,78 +2,75 @@
 
 final class MirzaHelpService
 {
-    private static function privateDir(): string
-    {
-        $dir = dirname(__DIR__) . '/storage/private';
-        if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
-            return '';
-        }
-        return $dir;
-    }
+    private static bool $tableReady = false;
 
-    private static function buttonsFile(): string
+    private static function db(): ?PDO
     {
-        $dir = self::privateDir();
-        return $dir !== '' ? $dir . '/help_buttons.json' : '';
-    }
-
-    private static function readAll(): array
-    {
-        $file = self::buttonsFile();
-        if ($file === '' || !is_file($file)) {
-            return [];
+        $pdo = $GLOBALS['pdo'] ?? null;
+        if (!($pdo instanceof PDO)) {
+            return null;
         }
-        $raw = @file_get_contents($file);
-        $decoded = is_string($raw) ? json_decode($raw, true) : null;
-        return is_array($decoded) ? $decoded : [];
-    }
-
-    private static function mutate(callable $mutator): void
-    {
-        $file = self::buttonsFile();
-        if ($file === '') {
-            return;
-        }
-        $fh = @fopen($file, 'c+');
-        if ($fh === false) {
-            return;
-        }
-        try {
-            if (!flock($fh, LOCK_EX)) {
-                return;
+        if (!self::$tableReady) {
+            self::$tableReady = true;
+            $pdo->exec(
+                "CREATE TABLE IF NOT EXISTS help_buttons (
+                    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                    help_id INT UNSIGNED NOT NULL,
+                    btn_text VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+                    btn_url VARCHAR(2048) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+                    sort_order INT UNSIGNED NOT NULL DEFAULT 0,
+                    INDEX idx_help_id (help_id)
+                )"
+            );
+            $legacy = dirname(__DIR__) . '/storage/private/help_buttons.json';
+            if (is_file($legacy)) {
+                $raw = @file_get_contents($legacy);
+                $decoded = is_string($raw) ? json_decode($raw, true) : null;
+                if (is_array($decoded) && count($decoded) > 0) {
+                    $ins = $pdo->prepare(
+                        "INSERT INTO help_buttons (help_id, btn_text, btn_url, sort_order)
+                         VALUES (?, ?, ?, ?)"
+                    );
+                    foreach ($decoded as $hid => $rows) {
+                        $helpId = intval($hid);
+                        if ($helpId <= 0 || !is_array($rows)) {
+                            continue;
+                        }
+                        foreach (array_values($rows) as $ord => $row) {
+                            if (!is_array($row)) {
+                                continue;
+                            }
+                            $txt = trim((string) ($row['text'] ?? ''));
+                            $url = trim((string) ($row['url'] ?? ''));
+                            if ($txt !== '' && filter_var($url, FILTER_VALIDATE_URL)) {
+                                $ins->execute([$helpId, $txt, $url, $ord]);
+                            }
+                        }
+                    }
+                }
+                @unlink($legacy);
             }
-            $raw = stream_get_contents($fh);
-            $data = is_string($raw) && trim($raw) !== '' ? json_decode($raw, true) : [];
-            if (!is_array($data)) {
-                $data = [];
-            }
-            $data = $mutator($data);
-            ftruncate($fh, 0);
-            rewind($fh);
-            fwrite($fh, json_encode($data, JSON_UNESCAPED_UNICODE));
-            fflush($fh);
-            flock($fh, LOCK_UN);
-        } finally {
-            fclose($fh);
         }
+        return $pdo;
     }
 
     public static function getButtons(int $helpId): array
     {
-        $all = self::readAll();
-        $rows = $all[(string) $helpId] ?? [];
-        if (!is_array($rows)) {
+        if ($helpId <= 0) {
             return [];
         }
+        $pdo = self::db();
+        if ($pdo === null) {
+            return [];
+        }
+        $stmt = $pdo->prepare("SELECT id, btn_text, btn_url FROM help_buttons WHERE help_id = ? ORDER BY sort_order ASC, id ASC LIMIT 10");
+        $stmt->execute([$helpId]);
         $valid = [];
-        foreach ($rows as $row) {
-            if (!is_array($row)) {
-                continue;
-            }
-            $text = trim((string) ($row['text'] ?? ''));
-            $url = trim((string) ($row['url'] ?? ''));
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
+            $text = trim((string) ($row['btn_text'] ?? ''));
+            $url = trim((string) ($row['btn_url'] ?? ''));
             if ($text !== '' && filter_var($url, FILTER_VALIDATE_URL)) {
-                $valid[] = ['text' => $text, 'url' => $url];
+                $valid[] = ['id' => intval($row['id']), 'text' => $text, 'url' => $url];
             }
         }
         return $valid;
@@ -86,32 +83,37 @@ final class MirzaHelpService
         if ($helpId <= 0 || $text === '' || !filter_var($url, FILTER_VALIDATE_URL)) {
             return false;
         }
-        self::mutate(static function (array $all) use ($helpId, $text, $url): array {
-            $k = (string) $helpId;
-            $list = is_array($all[$k] ?? null) ? $all[$k] : [];
-            $list[] = ['text' => $text, 'url' => $url];
-            $all[$k] = array_slice($list, 0, 10);
-            return $all;
-        });
+        $pdo = self::db();
+        if ($pdo === null) {
+            return false;
+        }
+        $cntStmt = $pdo->prepare("SELECT COUNT(*) FROM help_buttons WHERE help_id = ?");
+        $cntStmt->execute([$helpId]);
+        $count = (int) $cntStmt->fetchColumn();
+        if ($count >= 10) {
+            return false;
+        }
+        $stmt = $pdo->prepare("INSERT INTO help_buttons (help_id, btn_text, btn_url, sort_order) VALUES (?, ?, ?, ?)");
+        $stmt->execute([$helpId, $text, $url, $count]);
         return true;
     }
 
     public static function removeButton(int $helpId, int $index): bool
     {
-        $removed = false;
-        self::mutate(static function (array $all) use ($helpId, $index, &$removed): array {
-            $k = (string) $helpId;
-            if (!isset($all[$k][$index])) {
-                return $all;
-            }
-            array_splice($all[$k], $index, 1);
-            if (count($all[$k]) === 0) {
-                unset($all[$k]);
-            }
-            $removed = true;
-            return $all;
-        });
-        return $removed;
+        if ($helpId <= 0 || $index < 0) {
+            return false;
+        }
+        $pdo = self::db();
+        if ($pdo === null) {
+            return false;
+        }
+        $buttons = self::getButtons($helpId);
+        if (!isset($buttons[$index]['id'])) {
+            return false;
+        }
+        $stmt = $pdo->prepare("DELETE FROM help_buttons WHERE id = ? AND help_id = ?");
+        $stmt->execute([intval($buttons[$index]['id']), $helpId]);
+        return $stmt->rowCount() > 0;
     }
 
     public static function importDefaults(PDO $pdo, bool $useCategories = false): array

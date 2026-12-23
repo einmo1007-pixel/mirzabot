@@ -12,19 +12,52 @@ final class MirzaTicketService
 
     public const REACTIONS = ['👍', '✅', '❤️', '👀'];
 
-    private static function privateDir(): string
-    {
-        $dir = dirname(__DIR__) . '/storage/private';
-        if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
-            return '';
-        }
-        return $dir;
-    }
+    private static bool $tableReady = false;
 
-    private static function metaFile(): string
+    private static function db(): ?PDO
     {
-        $dir = self::privateDir();
-        return $dir !== '' ? $dir . '/ticket_meta.json' : '';
+        $pdo = $GLOBALS['pdo'] ?? null;
+        if (!($pdo instanceof PDO)) {
+            return null;
+        }
+        if (!self::$tableReady) {
+            self::$tableReady = true;
+            $pdo->exec(
+                "CREATE TABLE IF NOT EXISTS ticket_meta (
+                    tracking VARCHAR(100) PRIMARY KEY,
+                    subject VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
+                    media LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+                    reactions VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '[]',
+                    updated_at INT UNSIGNED NOT NULL DEFAULT 0
+                )"
+            );
+            $legacy = dirname(__DIR__) . '/storage/private/ticket_meta.json';
+            if (is_file($legacy)) {
+                $raw = @file_get_contents($legacy);
+                $decoded = is_string($raw) ? json_decode($raw, true) : null;
+                if (is_array($decoded) && count($decoded) > 0) {
+                    $ins = $pdo->prepare(
+                        "INSERT IGNORE INTO ticket_meta (tracking, subject, media, reactions, updated_at)
+                         VALUES (?, ?, ?, ?, ?)"
+                    );
+                    foreach ($decoded as $tk => $entry) {
+                        $cleanTk = self::cleanTracking((string) $tk);
+                        if ($cleanTk === '' || !is_array($entry)) {
+                            continue;
+                        }
+                        $ins->execute([
+                            $cleanTk,
+                            (string) ($entry['subject'] ?? ''),
+                            json_encode(is_array($entry['media'] ?? null) ? $entry['media'] : [], JSON_UNESCAPED_UNICODE),
+                            json_encode(is_array($entry['reactions'] ?? null) ? $entry['reactions'] : [], JSON_UNESCAPED_UNICODE),
+                            time(),
+                        ]);
+                    }
+                }
+                @unlink($legacy);
+            }
+        }
+        return $pdo;
     }
 
     public static function cleanTracking(string $tracking): string
@@ -62,59 +95,28 @@ final class MirzaTicketService
         return strtolower($status) === 'close';
     }
 
-    private static function readMetaAll(): array
-    {
-        $file = self::metaFile();
-        if ($file === '' || !is_file($file)) {
-            return [];
-        }
-        $raw = @file_get_contents($file);
-        $decoded = is_string($raw) ? json_decode($raw, true) : null;
-        return is_array($decoded) ? $decoded : [];
-    }
-
-    private static function mutateMeta(callable $mutator): void
-    {
-        $file = self::metaFile();
-        if ($file === '') {
-            return;
-        }
-        $fh = @fopen($file, 'c+');
-        if ($fh === false) {
-            return;
-        }
-        try {
-            if (!flock($fh, LOCK_EX)) {
-                return;
-            }
-            $raw = stream_get_contents($fh);
-            $data = is_string($raw) && trim($raw) !== '' ? json_decode($raw, true) : [];
-            if (!is_array($data)) {
-                $data = [];
-            }
-            $data = $mutator($data);
-            ftruncate($fh, 0);
-            rewind($fh);
-            fwrite($fh, json_encode($data, JSON_UNESCAPED_UNICODE));
-            fflush($fh);
-            flock($fh, LOCK_UN);
-        } finally {
-            fclose($fh);
-        }
-    }
-
     public static function getMeta(string $tracking): array
     {
         $tracking = self::cleanTracking($tracking);
         if ($tracking === '') {
             return ['subject' => '', 'media' => [], 'reactions' => []];
         }
-        $all = self::readMetaAll();
-        $entry = $all[$tracking] ?? [];
+        $pdo = self::db();
+        if ($pdo === null) {
+            return ['subject' => '', 'media' => [], 'reactions' => []];
+        }
+        $stmt = $pdo->prepare("SELECT subject, media, reactions FROM ticket_meta WHERE tracking = ? LIMIT 1");
+        $stmt->execute([$tracking]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($row)) {
+            return ['subject' => '', 'media' => [], 'reactions' => []];
+        }
+        $media = json_decode((string) ($row['media'] ?? '[]'), true);
+        $reactions = json_decode((string) ($row['reactions'] ?? '[]'), true);
         return [
-            'subject' => (string) ($entry['subject'] ?? ''),
-            'media' => is_array($entry['media'] ?? null) ? $entry['media'] : [],
-            'reactions' => is_array($entry['reactions'] ?? null) ? $entry['reactions'] : [],
+            'subject' => (string) ($row['subject'] ?? ''),
+            'media' => is_array($media) ? $media : [],
+            'reactions' => is_array($reactions) ? $reactions : [],
         ];
     }
 
@@ -124,17 +126,22 @@ final class MirzaTicketService
         if ($tracking === '') {
             return;
         }
+        $pdo = self::db();
+        if ($pdo === null) {
+            return;
+        }
         $subject = trim($subject);
         if (function_exists('mb_substr')) {
             $subject = mb_substr($subject, 0, 120, 'UTF-8');
         } else {
             $subject = substr($subject, 0, 120);
         }
-        self::mutateMeta(static function (array $all) use ($tracking, $subject): array {
-            $all[$tracking] = is_array($all[$tracking] ?? null) ? $all[$tracking] : [];
-            $all[$tracking]['subject'] = $subject;
-            return $all;
-        });
+        $stmt = $pdo->prepare(
+            "INSERT INTO ticket_meta (tracking, subject, media, reactions, updated_at)
+             VALUES (?, ?, '[]', '[]', ?)
+             ON DUPLICATE KEY UPDATE subject = VALUES(subject), updated_at = VALUES(updated_at)"
+        );
+        $stmt->execute([$tracking, $subject, time()]);
     }
 
     public static function appendMedia(string $tracking, array $mediaItems): void
@@ -143,22 +150,29 @@ final class MirzaTicketService
         if ($tracking === '' || count($mediaItems) === 0) {
             return;
         }
-        self::mutateMeta(static function (array $all) use ($tracking, $mediaItems): array {
-            $all[$tracking] = is_array($all[$tracking] ?? null) ? $all[$tracking] : [];
-            $existing = is_array($all[$tracking]['media'] ?? null) ? $all[$tracking]['media'] : [];
-            foreach ($mediaItems as $item) {
-                if (!is_array($item) || empty($item['type']) || empty($item['file_id'])) {
-                    continue;
-                }
-                $existing[] = [
-                    'type' => $item['type'] === 'video' ? 'video' : 'photo',
-                    'file_id' => (string) $item['file_id'],
-                    'ts' => time(),
-                ];
+        $pdo = self::db();
+        if ($pdo === null) {
+            return;
+        }
+        $meta = self::getMeta($tracking);
+        $existing = $meta['media'];
+        foreach ($mediaItems as $item) {
+            if (!is_array($item) || empty($item['type']) || empty($item['file_id'])) {
+                continue;
             }
-            $all[$tracking]['media'] = array_slice($existing, -20);
-            return $all;
-        });
+            $existing[] = [
+                'type' => $item['type'] === 'video' ? 'video' : 'photo',
+                'file_id' => (string) $item['file_id'],
+                'ts' => time(),
+            ];
+        }
+        $mediaJson = json_encode(array_slice($existing, -20), JSON_UNESCAPED_UNICODE);
+        $stmt = $pdo->prepare(
+            "INSERT INTO ticket_meta (tracking, subject, media, reactions, updated_at)
+             VALUES (?, '', ?, '[]', ?)
+             ON DUPLICATE KEY UPDATE media = VALUES(media), updated_at = VALUES(updated_at)"
+        );
+        $stmt->execute([$tracking, $mediaJson, time()]);
     }
 
     public static function toggleReaction(string $tracking, string $emoji): array
@@ -167,20 +181,25 @@ final class MirzaTicketService
         if ($tracking === '' || !in_array($emoji, self::REACTIONS, true)) {
             return [];
         }
-        $result = [];
-        self::mutateMeta(static function (array $all) use ($tracking, $emoji, &$result): array {
-            $all[$tracking] = is_array($all[$tracking] ?? null) ? $all[$tracking] : [];
-            $reactions = is_array($all[$tracking]['reactions'] ?? null) ? $all[$tracking]['reactions'] : [];
-            if (in_array($emoji, $reactions, true)) {
-                $reactions = array_values(array_diff($reactions, [$emoji]));
-            } else {
-                $reactions[] = $emoji;
-            }
-            $all[$tracking]['reactions'] = $reactions;
-            $result = $reactions;
-            return $all;
-        });
-        return $result;
+        $pdo = self::db();
+        if ($pdo === null) {
+            return [];
+        }
+        $meta = self::getMeta($tracking);
+        $reactions = $meta['reactions'];
+        if (in_array($emoji, $reactions, true)) {
+            $reactions = array_values(array_diff($reactions, [$emoji]));
+        } else {
+            $reactions[] = $emoji;
+        }
+        $reactJson = json_encode($reactions, JSON_UNESCAPED_UNICODE);
+        $stmt = $pdo->prepare(
+            "INSERT INTO ticket_meta (tracking, subject, media, reactions, updated_at)
+             VALUES (?, '', '[]', ?, ?)
+             ON DUPLICATE KEY UPDATE reactions = VALUES(reactions), updated_at = VALUES(updated_at)"
+        );
+        $stmt->execute([$tracking, $reactJson, time()]);
+        return $reactions;
     }
 
     public static function deleteMeta(string $tracking): void
@@ -189,10 +208,12 @@ final class MirzaTicketService
         if ($tracking === '') {
             return;
         }
-        self::mutateMeta(static function (array $all) use ($tracking): array {
-            unset($all[$tracking]);
-            return $all;
-        });
+        $pdo = self::db();
+        if ($pdo === null) {
+            return;
+        }
+        $stmt = $pdo->prepare("DELETE FROM ticket_meta WHERE tracking = ?");
+        $stmt->execute([$tracking]);
     }
 
     public static function create(PDO $pdo, array $data): string

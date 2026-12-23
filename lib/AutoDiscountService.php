@@ -2,54 +2,83 @@
 
 final class MirzaAutoDiscountService
 {
-    private static function filePath(): string
+    private static bool $tableReady = false;
+
+    private static function db(): ?PDO
     {
-        $dir = dirname(__DIR__) . '/storage/private';
-        if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
-            return '';
+        $pdo = $GLOBALS['pdo'] ?? null;
+        if (!($pdo instanceof PDO)) {
+            return null;
         }
-        return $dir . '/auto_discounts.json';
+        if (!self::$tableReady) {
+            self::$tableReady = true;
+            $pdo->exec(
+                "CREATE TABLE IF NOT EXISTS auto_discounts (
+                    id VARCHAR(32) PRIMARY KEY,
+                    name VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+                    percent TINYINT UNSIGNED NOT NULL DEFAULT 0,
+                    agent VARCHAR(64) NOT NULL DEFAULT 'allusers',
+                    panel VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'all',
+                    product VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'all',
+                    min_price BIGINT UNSIGNED NOT NULL DEFAULT 0,
+                    days VARCHAR(64) NOT NULL DEFAULT '[]',
+                    expires_at INT UNSIGNED NOT NULL DEFAULT 0,
+                    active TINYINT(1) NOT NULL DEFAULT 1,
+                    created_at INT UNSIGNED NOT NULL DEFAULT 0
+                )"
+            );
+            $legacy = dirname(__DIR__) . '/storage/private/auto_discounts.json';
+            if (is_file($legacy)) {
+                $raw = @file_get_contents($legacy);
+                $decoded = is_string($raw) ? json_decode($raw, true) : null;
+                if (is_array($decoded) && count($decoded) > 0) {
+                    $ins = $pdo->prepare(
+                        "INSERT IGNORE INTO auto_discounts
+                         (id, name, percent, agent, panel, product, min_price, days, expires_at, active, created_at)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                    );
+                    foreach ($decoded as $entry) {
+                        if (!is_array($entry) || empty($entry['id'])) {
+                            continue;
+                        }
+                        $ins->execute([
+                            substr((string) $entry['id'], 0, 32),
+                            (string) ($entry['name'] ?? ''),
+                            max(1, min(99, intval($entry['percent'] ?? 10))),
+                            (string) ($entry['agent'] ?? 'allusers'),
+                            (string) ($entry['panel'] ?? 'all'),
+                            (string) ($entry['product'] ?? 'all'),
+                            max(0, intval($entry['min_price'] ?? 0)),
+                            json_encode(self::normalizeDays($entry['days'] ?? [])),
+                            max(0, intval($entry['expires_at'] ?? 0)),
+                            !empty($entry['active']) ? 1 : 0,
+                            max(0, intval($entry['created_at'] ?? time())),
+                        ]);
+                    }
+                }
+                @unlink($legacy);
+            }
+        }
+        return $pdo;
     }
 
     public static function all(): array
     {
-        $file = self::filePath();
-        if ($file === '' || !is_file($file)) {
+        $pdo = self::db();
+        if ($pdo === null) {
             return [];
         }
-        $raw = @file_get_contents($file);
-        $decoded = is_string($raw) ? json_decode($raw, true) : null;
-        return is_array($decoded) ? array_values($decoded) : [];
-    }
-
-    private static function mutate(callable $mutator): void
-    {
-        $file = self::filePath();
-        if ($file === '') {
-            return;
+        $rows = $pdo->query("SELECT * FROM auto_discounts ORDER BY created_at DESC")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        foreach ($rows as &$r) {
+            $days = json_decode((string) ($r['days'] ?? '[]'), true);
+            $r['days'] = is_array($days) ? self::normalizeDays($days) : [];
+            $r['percent'] = intval($r['percent'] ?? 0);
+            $r['min_price'] = intval($r['min_price'] ?? 0);
+            $r['expires_at'] = intval($r['expires_at'] ?? 0);
+            $r['active'] = !empty($r['active']);
+            $r['created_at'] = intval($r['created_at'] ?? 0);
         }
-        $fh = @fopen($file, 'c+');
-        if ($fh === false) {
-            return;
-        }
-        try {
-            if (!flock($fh, LOCK_EX)) {
-                return;
-            }
-            $raw = stream_get_contents($fh);
-            $data = is_string($raw) && trim($raw) !== '' ? json_decode($raw, true) : [];
-            if (!is_array($data)) {
-                $data = [];
-            }
-            $data = array_values($mutator(array_values($data)));
-            ftruncate($fh, 0);
-            rewind($fh);
-            fwrite($fh, json_encode($data, JSON_UNESCAPED_UNICODE));
-            fflush($fh);
-            flock($fh, LOCK_UN);
-        } finally {
-            fclose($fh);
-        }
+        return $rows;
     }
 
     public static function create(array $rule): array
@@ -69,10 +98,27 @@ final class MirzaAutoDiscountService
             'active' => !isset($rule['active']) || (bool) $rule['active'],
             'created_at' => time(),
         ];
-        self::mutate(static function (array $rules) use ($entry): array {
-            $rules[] = $entry;
-            return $rules;
-        });
+        $pdo = self::db();
+        if ($pdo !== null) {
+            $stmt = $pdo->prepare(
+                "INSERT INTO auto_discounts
+                 (id, name, percent, agent, panel, product, min_price, days, expires_at, active, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            );
+            $stmt->execute([
+                $entry['id'],
+                $entry['name'],
+                $entry['percent'],
+                $entry['agent'],
+                $entry['panel'],
+                $entry['product'],
+                $entry['min_price'],
+                json_encode($entry['days']),
+                $entry['expires_at'],
+                $entry['active'] ? 1 : 0,
+                $entry['created_at'],
+            ]);
+        }
         return $entry;
     }
 
@@ -107,35 +153,31 @@ final class MirzaAutoDiscountService
 
     public static function toggle(string $id): ?bool
     {
-        $newState = null;
-        self::mutate(static function (array $rules) use ($id, &$newState): array {
-            foreach ($rules as &$r) {
-                if ((string) ($r['id'] ?? '') === $id) {
-                    $r['active'] = empty($r['active']);
-                    $newState = (bool) $r['active'];
-                    break;
-                }
-            }
-            return $rules;
-        });
+        $pdo = self::db();
+        if ($pdo === null) {
+            return null;
+        }
+        $stmt = $pdo->prepare("SELECT active FROM auto_discounts WHERE id = ? LIMIT 1");
+        $stmt->execute([$id]);
+        $cur = $stmt->fetchColumn();
+        if ($cur === false) {
+            return null;
+        }
+        $newState = empty($cur);
+        $upd = $pdo->prepare("UPDATE auto_discounts SET active = ? WHERE id = ?");
+        $upd->execute([$newState ? 1 : 0, $id]);
         return $newState;
     }
 
     public static function delete(string $id): bool
     {
-        $deleted = false;
-        self::mutate(static function (array $rules) use ($id, &$deleted): array {
-            $filtered = [];
-            foreach ($rules as $r) {
-                if ((string) ($r['id'] ?? '') === $id) {
-                    $deleted = true;
-                    continue;
-                }
-                $filtered[] = $r;
-            }
-            return $filtered;
-        });
-        return $deleted;
+        $pdo = self::db();
+        if ($pdo === null) {
+            return false;
+        }
+        $stmt = $pdo->prepare("DELETE FROM auto_discounts WHERE id = ?");
+        $stmt->execute([$id]);
+        return $stmt->rowCount() > 0;
     }
 
     public static function findBest(string $agent, string $panel, string $product, int $price, ?int $now = null): ?array
