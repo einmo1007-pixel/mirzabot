@@ -270,6 +270,12 @@ final class MirzaHelpService
                 if ($cat['grouped']) {
                     $flushChunk($rows, $directBuf);
                     $catBuf[] = ['text' => self::categoryLabel($cat, $helpLang), 'callback_data' => 'helpctg_id_' . $cat['id']];
+                } elseif ($slug === '__faq__') {
+                    $flushChunk($rows, $catBuf);
+                    $flushChunk($rows, $directBuf);
+                    foreach ($items as $it) {
+                        $rows[] = [['text' => (string) $it['name_os'], 'callback_data' => 'helpos_' . $it['id']]];
+                    }
                 } else {
                     $flushChunk($rows, $catBuf);
                     foreach ($items as $it) {

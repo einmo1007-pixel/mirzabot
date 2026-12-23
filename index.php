@@ -3377,9 +3377,14 @@ $date = time();
         sendmessage($from_id, $textbotlang['users']['help']['disablehelp'], null, 'HTML');
         return;
     }
-    if ($datain == "helpbtns" && intval($message_id) > 0) {
+    $cbMsg = $update['callback_query']['message'] ?? [];
+    $cbIsMedia = is_array($cbMsg) && (isset($cbMsg['photo']) || isset($cbMsg['video']) || isset($cbMsg['document']) || isset($cbMsg['animation']));
+    if ($datain == "helpbtns" && intval($message_id) > 0 && !$cbIsMedia) {
         Editmessagetext($from_id, $message_id, $textbotlang['users']['selectoption'], $json_list_helpـcategory, 'HTML');
     } else {
+        if ($datain == "helpbtns" && intval($message_id) > 0 && $cbIsMedia) {
+            deletemessage($from_id, $message_id);
+        }
         sendmessage($from_id, $textbotlang['users']['selectoption'], $json_list_helpـcategory, 'HTML');
     }
 } elseif ($datain == "helpctg_connect" || $datain == "helpctg_faq" || preg_match('/^helpctg_id_(\d+)$/', $datain, $hcIdM)) {
@@ -3399,14 +3404,27 @@ $date = time();
     }
     $isRtlHelp = in_array(strtolower((string) ($user['lang'] ?? 'fa')), ['fa', 'ar'], true);
     $helpidos = ['inline_keyboard' => []];
-    foreach (array_chunk($helpBtns, 2) as $hPair) {
-        $helpidos['inline_keyboard'][] = $isRtlHelp ? array_reverse($hPair) : $hPair;
+    if ($targetCat === '__faq__') {
+        foreach ($helpBtns as $hBtn) {
+            $helpidos['inline_keyboard'][] = [$hBtn];
+        }
+    } else {
+        foreach (array_chunk($helpBtns, 2) as $hPair) {
+            $helpidos['inline_keyboard'][] = $isRtlHelp ? array_reverse($hPair) : $hPair;
+        }
     }
     $helpidos['inline_keyboard'][] = [
         ['text' => $textbotlang['users']['backmenu'], 'callback_data' => "helpbtns"],
     ];
     $json_list_help = json_encode($helpidos, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{"inline_keyboard":[]}';
-    Editmessagetext($from_id, $message_id, $textbotlang['users']['selectoption'], $json_list_help, 'HTML');
+    $cbMsg = $update['callback_query']['message'] ?? [];
+    $cbIsMedia = is_array($cbMsg) && (isset($cbMsg['photo']) || isset($cbMsg['video']) || isset($cbMsg['document']) || isset($cbMsg['animation']));
+    if ($cbIsMedia && intval($message_id) > 0) {
+        deletemessage($from_id, $message_id);
+        sendmessage($from_id, $textbotlang['users']['selectoption'], $json_list_help, 'HTML');
+    } else {
+        Editmessagetext($from_id, $message_id, $textbotlang['users']['selectoption'], $json_list_help, 'HTML');
+    }
 } elseif (preg_match('/^helpctg_([0-9a-f]+)/', $datain, $dataget) || preg_match('/^helpctgoryـ(.*)/', $datain, $dataget)) {
     if (isset($helpCategoryMap) && isset($helpCategoryMap[$dataget[1]])) {
         $helpCategoryName = $helpCategoryMap[$dataget[1]];
@@ -3426,14 +3444,6 @@ $date = time();
     $json_list_help = json_encode($helpidos, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{"inline_keyboard":[]}';
     Editmessagetext($from_id, $message_id, $textbotlang['users']['selectoption'], $json_list_help, 'HTML');
 } elseif (preg_match('/^helpos_(.*)/', $datain, $dataget)) {
-    deletemessage($from_id, $message_id);
-    $backinfoss = json_encode([
-        'inline_keyboard' => [
-            [
-                ['text' => $textbotlang['users']['status']['backinfo'], 'callback_data' => "helpbtns"],
-            ]
-        ]
-    ]);
     $helpid = $dataget[1];
     $helpdata = select("help", "*", "id", $helpid, "select");
     if ($helpdata !== false) {
@@ -3443,9 +3453,7 @@ $date = time();
         }
         $hCat = trim((string) ($helpdata['category'] ?? ''));
         $hCatObj = MirzaHelpService::findCategoryBySlug($hCat !== '' && $hCat !== '0' ? $hCat : '__other__');
-        if (strlen($helpdata['Media_os']) != 0) {
-            $helpBackCb = "helpbtn";
-        } elseif ($hCatObj !== null && $hCatObj['grouped']) {
+        if ($hCatObj !== null && $hCatObj['grouped']) {
             $helpBackCb = "helpctg_id_" . $hCatObj['id'];
         } else {
             $helpBackCb = "helpbtns";
@@ -3455,34 +3463,48 @@ $date = time();
         $helpBody = $hCat === '__faq__'
             ? sprintf($textbotlang['Admin']['Help']['faqTitleFmt'], htmlspecialchars((string) $helpdata['name_os'], ENT_QUOTES, 'UTF-8'), (string) $helpdata['Description_os'])
             : (string) $helpdata['Description_os'];
-        if (strlen($helpdata['Media_os']) != 0) {
-            if ($helpdata['type_Media_os'] == "video") {
-                telegram('sendvideo', [
+        $cbMsg = $update['callback_query']['message'] ?? [];
+        $cbIsMedia = is_array($cbMsg) && (isset($cbMsg['photo']) || isset($cbMsg['video']) || isset($cbMsg['document']) || isset($cbMsg['animation']));
+        $mediaType = (string) ($helpdata['type_Media_os'] ?? '');
+        $mediaFile = (string) ($helpdata['Media_os'] ?? '');
+        $targetHasMedia = strlen($mediaFile) !== 0 && in_array($mediaType, ['video', 'document', 'photo'], true);
+        if ($targetHasMedia) {
+            $editedMediaOk = false;
+            if ($cbIsMedia && intval($message_id) > 0) {
+                $editMediaRes = telegram('editMessageMedia', [
                     'chat_id' => $from_id,
-                    'video' => $helpdata['Media_os'],
-                    'caption' => $helpBody,
+                    'message_id' => $message_id,
+                    'media' => json_encode([
+                        'type' => $mediaType,
+                        'media' => $mediaFile,
+                        'caption' => $helpBody,
+                        'parse_mode' => 'HTML',
+                    ], JSON_UNESCAPED_UNICODE),
                     'reply_markup' => $backinfoss,
-                    'parse_mode' => "HTML"
                 ]);
-            } elseif ($helpdata['type_Media_os'] == "document") {
-                telegram('sendDocument', [
-                    'chat_id' => $from_id,
-                    'document' => $helpdata['Media_os'],
-                    'caption' => $helpBody,
-                    'reply_markup' => $backinfoss,
-                    'parse_mode' => "HTML"
-                ]);
-            } elseif ($helpdata['type_Media_os'] == "photo") {
-                telegram('sendphoto', [
-                    'chat_id' => $from_id,
-                    'photo' => $helpdata['Media_os'],
-                    'caption' => $helpBody,
-                    'reply_markup' => $backinfoss,
-                    'parse_mode' => "HTML"
-                ]);
+                $editedMediaOk = !empty($editMediaRes['ok']);
+            }
+            if (!$editedMediaOk) {
+                if (intval($message_id) > 0) {
+                    deletemessage($from_id, $message_id);
+                }
+                if ($mediaType === "video") {
+                    telegram('sendvideo', ['chat_id' => $from_id, 'video' => $mediaFile, 'caption' => $helpBody, 'reply_markup' => $backinfoss, 'parse_mode' => "HTML"]);
+                } elseif ($mediaType === "document") {
+                    telegram('sendDocument', ['chat_id' => $from_id, 'document' => $mediaFile, 'caption' => $helpBody, 'reply_markup' => $backinfoss, 'parse_mode' => "HTML"]);
+                } else {
+                    telegram('sendphoto', ['chat_id' => $from_id, 'photo' => $mediaFile, 'caption' => $helpBody, 'reply_markup' => $backinfoss, 'parse_mode' => "HTML"]);
+                }
             }
         } else {
-            sendmessage($from_id, $helpBody, $backinfoss, 'HTML');
+            if (!$cbIsMedia && intval($message_id) > 0) {
+                Editmessagetext($from_id, $message_id, $helpBody, $backinfoss, 'HTML');
+            } else {
+                if (intval($message_id) > 0) {
+                    deletemessage($from_id, $message_id);
+                }
+                sendmessage($from_id, $helpBody, $backinfoss, 'HTML');
+            }
         }
     }
 } elseif ($text == $textbotlang['textbot']['support'] || $datain == "supportbtns" || $text == "/support") {
