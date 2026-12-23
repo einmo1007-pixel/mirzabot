@@ -3260,9 +3260,9 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
             $location = $user['Processing_value_one'];
         } else {
             if ($datain == "usertestbtn" && intval($message_id) > 0) {
-                Editmessagetext($from_id, $message_id, $textbotlang['textbot']['selectLocation'], $list_marzban_usertest, 'HTML');
+                Editmessagetext($from_id, $message_id, $textbotlang['textbot']['selectTestService'] ?? $textbotlang['textbot']['selectLocation'], $list_marzban_usertest, 'HTML');
             } else {
-                sendmessage($from_id, $textbotlang['textbot']['selectLocation'], $list_marzban_usertest, 'html');
+                sendmessage($from_id, $textbotlang['textbot']['selectTestService'] ?? $textbotlang['textbot']['selectLocation'], $list_marzban_usertest, 'html');
             }
             return;
         }
