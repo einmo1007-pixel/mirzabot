@@ -1167,9 +1167,6 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     $statusremoveserveice = config_get('shop', "backserviecstatus");
     if (!in_array($status, ["active", "on_hold", "disabled", "Unknown"])) {
         $textinfo = sprintf($textbotlang['users']['status']['infoDetailed'], $status_var, $DataUserOut['username'], $nameloc['Service_location'], $nameloc['name_product'], $lastonline, $LastTraffic, $usedTrafficGb, $RemainingVolume, $Percent, $expirationDate, $day, $nameconfig);
-        if ($timeDiff < 0 || $day === 0 || $day === '0') {
-            $textinfo = preg_replace('/\s*\((?:0|[^)]*دیگر)\)/u', '', $textinfo);
-        }
 
         $keyboardsetting = [
             'inline_keyboard' => [
@@ -3536,7 +3533,7 @@ $date = time();
         }
         $tkRows[] = $nav;
     }
-    $tkRows[] = [['text' => $tkLang['btnNew'], 'callback_data' => 'support']];
+    $tkRows[] = [['text' => $textbotlang['keyboard']['sendMessageToSupport'], 'callback_data' => 'support']];
     $tkRows[] = [['text' => $tkLang['btnBack'], 'callback_data' => 'supportbtns']];
     $tkText = $listing['total'] > 0
         ? sprintf($tkLang['myListTitle'], $listing['total'])

@@ -755,7 +755,7 @@ return [
         'selectCustomName' => '👤 انتخاب نام دلخواه',
         'sendDepositLink' => '✅ ارسال هش تراکنش یا تصویر رسید',
         'sendDisruptionReport' => '⚠️ ارسال گزارش اختلال',
-        'sendMessageToSupport' => '📩 ثبت تیکت جدید',
+        'sendMessageToSupport' => '➕ ثبت تیکت جدید',
         'sendPhoneNumber' => '📱 ارسال شماره تلفن',
         'sendReceiptManually' => '📎 ارسال دستی رسید',
         'settleDebt' => '💳 تسویه بدهی',
