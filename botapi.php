@@ -154,6 +154,106 @@ function customEmojiBlocked($token = null, $block = false)
     }
     return $state[$key];
 }
+function applyUserButtonStyles(&$datas)
+{
+    if (!isset($datas['reply_markup'])) {
+        return;
+    }
+
+    $trace = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 12);
+    foreach ($trace as $frame) {
+        if (isset($frame['file']) && basename($frame['file']) === 'admin.php') {
+            return;
+        }
+    }
+
+    $rawMarkup = $datas['reply_markup'];
+    $wasString = is_string($rawMarkup);
+    $markup = $wasString ? json_decode($rawMarkup, true) : $rawMarkup;
+    if (!is_array($markup)) {
+        return;
+    }
+
+    $changed = false;
+    foreach (['inline_keyboard', 'keyboard'] as $key) {
+        if (!isset($markup[$key]) || !is_array($markup[$key])) {
+            continue;
+        }
+        foreach ($markup[$key] as &$row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            foreach ($row as &$btn) {
+                if (!is_array($btn) || isset($btn['style']) || !isset($btn['text'])) {
+                    continue;
+                }
+                $text = (string) $btn['text'];
+                $cb = isset($btn['callback_data']) ? (string) $btn['callback_data'] : '';
+                $style = null;
+
+                if (
+                    $cb === 'backuser' ||
+                    $cb === 'buyback' ||
+                    $cb === 'backservice' ||
+                    $cb === 'backlist' ||
+                    strpos($cb, 'back_') === 0 ||
+                    strpos($cb, 'cancel') !== false ||
+                    strpos($cb, 'delete') !== false ||
+                    strpos($cb, 'remove') !== false ||
+                    strpos($cb, 'revoke') !== false ||
+                    strpos($cb, 'tk_close_') === 0 ||
+                    strpos($cb, 'close_ticket') === 0 ||
+                    strpos($cb, 'del_') === 0 ||
+                    $text === '❌' ||
+                    mb_strpos($text, 'بازگشت') !== false ||
+                    mb_strpos($text, 'برگشت') !== false ||
+                    mb_strpos($text, 'انصراف') !== false ||
+                    mb_strpos($text, 'لغو') !== false ||
+                    mb_strpos($text, 'حذف') !== false ||
+                    mb_strpos($text, 'بستن تیکت') !== false ||
+                    mb_strpos($text, 'قطع اتصال') !== false
+                ) {
+                    $style = 'danger';
+                } elseif (
+                    mb_strpos($text, 'پرداخت') !== false ||
+                    mb_strpos($text, 'تایید') !== false ||
+                    mb_strpos($text, 'تأیید') !== false ||
+                    mb_strpos($text, 'خرید') !== false ||
+                    mb_strpos($text, 'افزایش موجودی') !== false ||
+                    mb_strpos($text, 'تمدید') !== false ||
+                    mb_strpos($text, 'ثبت تیکت') !== false ||
+                    mb_strpos($text, 'دریافت') !== false
+                ) {
+                    $style = 'success';
+                } elseif (
+                    mb_strpos($text, 'حساب کاربری') !== false ||
+                    mb_strpos($text, 'کیف پول') !== false ||
+                    mb_strpos($text, 'سرویس‌های من') !== false ||
+                    mb_strpos($text, 'سرویس های من') !== false ||
+                    mb_strpos($text, 'راهنما') !== false ||
+                    mb_strpos($text, 'پشتیبانی') !== false ||
+                    mb_strpos($text, 'تست رایگان') !== false ||
+                    mb_strpos($text, 'دعوت از دوستان') !== false ||
+                    mb_strpos($text, 'کد هدیه') !== false
+                ) {
+                    $style = 'primary';
+                }
+
+                if ($style !== null) {
+                    $btn['style'] = $style;
+                    $changed = true;
+                }
+            }
+            unset($btn);
+        }
+        unset($row);
+    }
+
+    if ($changed) {
+        $datas['reply_markup'] = $wasString ? json_encode($markup, JSON_UNESCAPED_UNICODE) : $markup;
+    }
+}
+
 function telegram($method, $datas = [], $token = null, $allowEmojiFallback = true)
 {
     global $APIKEY;
@@ -174,6 +274,8 @@ function telegram($method, $datas = [], $token = null, $allowEmojiFallback = tru
     if (isset($datas['message_thread_id']) && intval($datas['message_thread_id']) <= 0) {
         unset($datas['message_thread_id']);
     }
+
+    applyUserButtonStyles($datas);
 
     $premiumEmojiPayload = null;
     if (function_exists('splitCustomEmojiLabel') && payloadHasCustomEmoji($datas)) {

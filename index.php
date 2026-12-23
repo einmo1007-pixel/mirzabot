@@ -3948,7 +3948,7 @@ $date = time();
         $accLines[] = "• شماره تماس: " . htmlspecialchars((string) $user['number'], ENT_QUOTES, 'UTF-8');
     }
     $accLines[] = "• گروه کاربری: " . ($groupuser ?: $textbotlang['common']['roles']['normalAlt']);
-    $accLines[] = "• عضویت: " . jdate('Y/m/d', $user['register']);
+    $accLines[] = "• عضویت: " . jdate('Y/m/d H:i', $user['register']);
     $accLines[] = "• دعوت‌ها: " . intval($user['affiliatescount']);
     $accLines[] = "• درآمد دعوت: {$refIncome} تومان";
     $accLines[] = "• سرویس‌های خریداری‌شده: {$countorder}";
