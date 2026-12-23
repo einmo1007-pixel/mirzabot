@@ -19,4 +19,5 @@ $webhookSecret = ensureWebhookSecret();
 
 telegram('setWebhook', [
     'url' => "https://$domainhosts/index.php?secret={$webhookSecret['secret']}",
+    'secret_token' => $webhookSecret['secret'],
 ]);

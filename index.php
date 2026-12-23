@@ -296,7 +296,7 @@ if (floor($TimeLastMessage / 60) >= 1) {
 
 
 if ((isset($text) && (strpos($text, "/start buy_") === 0 || strpos($text, "/start usertest") === 0 || strpos($text, "/start test") === 0)) || (isset($datain) && $datain == "direct_pay_start")) {
-    require_once 'direct_buy.php';
+    require_once __DIR__ . '/lib/direct_buy.php';
     return; 
 }
 

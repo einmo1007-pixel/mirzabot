@@ -2115,16 +2115,15 @@ function isClientIpInRange($clientIp, $lowerBound, $upperBound)
     return strcmp($clientPacked, $lowerPacked) >= 0 && strcmp($clientPacked, $upperPacked) <= 0;
 }
 
-require_once __DIR__ . '/ApiCredential.php';
-require_once __DIR__ . '/TicketService.php';
-require_once __DIR__ . '/HelpService.php';
-require_once __DIR__ . '/AutoDiscountService.php';
+require_once __DIR__ . '/lib/WebhookAuth.php';
+require_once __DIR__ . '/lib/ApiCredential.php';
+require_once __DIR__ . '/lib/TicketService.php';
+require_once __DIR__ . '/lib/HelpService.php';
+require_once __DIR__ . '/lib/AutoDiscountService.php';
 
 function webhookSecretMatches($secret)
 {
-    $received = $_GET['secret'] ?? '';
-
-    return is_string($received) && $received !== '' && hash_equals($secret, $received);
+    return MirzaWebhookAuth::valid((string) $secret);
 }
 
 function ensureWebhookSecret()
@@ -2146,6 +2145,7 @@ function ensureWebhookSecret()
 
     telegram('setWebhook', [
         'url' => "https://$domainhosts/index.php?secret=$secret",
+        'secret_token' => $secret,
     ]);
 
     return ['secret' => $secret, 'created' => true];
@@ -2157,6 +2157,7 @@ function setAgentWebhook($token, $id_user, $username, $secret)
 
     return telegram('setWebhook', [
         'url' => "https://$domainhosts/vpnbot/{$id_user}{$username}/index.php?secret=$secret",
+        'secret_token' => $secret,
     ], $token);
 }
 

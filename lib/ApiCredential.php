@@ -4,7 +4,7 @@ final class MirzaApiCredential
 {
     private static function path(): string
     {
-        return __DIR__ . '/storage/private/api-token';
+        return dirname(__DIR__) . '/storage/private/api-token';
     }
 
     public static function read(): string
@@ -13,7 +13,7 @@ final class MirzaApiCredential
         if (is_file($path)) {
             return trim((string) file_get_contents($path));
         }
-        $legacy = __DIR__ . '/api/hash.txt';
+        $legacy = dirname(__DIR__) . '/api/hash.txt';
         if (is_file($legacy)) {
             return trim((string) file_get_contents($legacy));
         }
@@ -45,7 +45,7 @@ final class MirzaApiCredential
                 @unlink($tmp);
             }
         }
-        $legacy = __DIR__ . '/api/hash.txt';
+        $legacy = dirname(__DIR__) . '/api/hash.txt';
         if (is_file($legacy)) {
             @unlink($legacy);
         }
