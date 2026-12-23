@@ -55,6 +55,7 @@ final class MirzaAutoDiscountService
     public static function create(array $rule): array
     {
         $percent = max(1, min(99, intval($rule['percent'] ?? 0)));
+        $days = self::normalizeDays($rule['days'] ?? []);
         $entry = [
             'id' => bin2hex(random_bytes(4)),
             'name' => trim((string) ($rule['name'] ?? '')),
@@ -63,6 +64,7 @@ final class MirzaAutoDiscountService
             'panel' => trim((string) ($rule['panel'] ?? 'all')) ?: 'all',
             'product' => trim((string) ($rule['product'] ?? 'all')) ?: 'all',
             'min_price' => max(0, intval($rule['min_price'] ?? 0)),
+            'days' => $days,
             'expires_at' => max(0, intval($rule['expires_at'] ?? 0)),
             'active' => !isset($rule['active']) || (bool) $rule['active'],
             'created_at' => time(),
@@ -72,6 +74,35 @@ final class MirzaAutoDiscountService
             return $rules;
         });
         return $entry;
+    }
+
+    public static function normalizeDays($raw): array
+    {
+        if (!is_array($raw)) {
+            return [];
+        }
+        $clean = [];
+        foreach ($raw as $d) {
+            $n = intval($d);
+            if ($n >= 0 && $n <= 6 && !in_array($n, $clean, true)) {
+                $clean[] = $n;
+            }
+        }
+        sort($clean);
+        return $clean;
+    }
+
+    public static function formatDays(array $days, array $labels, string $allLabel = 'All days'): string
+    {
+        $days = self::normalizeDays($days);
+        if (count($days) === 0 || count($days) === 7) {
+            return $allLabel;
+        }
+        $names = [];
+        foreach ($days as $d) {
+            $names[] = (string) ($labels[(string) $d] ?? $labels[$d] ?? (string) $d);
+        }
+        return implode('، ', $names);
     }
 
     public static function toggle(string $id): ?bool
@@ -129,6 +160,10 @@ final class MirzaAutoDiscountService
             }
             $rProduct = (string) ($rule['product'] ?? 'all');
             if ($rProduct !== 'all' && $rProduct !== $product) {
+                continue;
+            }
+            $rDays = self::normalizeDays($rule['days'] ?? []);
+            if (count($rDays) > 0 && !in_array((int) date('w', $now), $rDays, true)) {
                 continue;
             }
             if ($price < intval($rule['min_price'] ?? 0)) {

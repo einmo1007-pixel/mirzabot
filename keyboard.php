@@ -826,15 +826,21 @@ $helpcwtgory = ['inline_keyboard' => []];
 $datahelp = [];
 $helpCategoryMap = [];
 foreach ($helpRows as $result) {
-    if (in_array($result['category'], $datahelp))
+    $catRaw = trim((string) ($result['category'] ?? ''));
+    if ($catRaw === '' || $catRaw === '0') {
+        $helpcwtgory['inline_keyboard'][] = [
+            ['text' => (string) $result['name_os'], 'callback_data' => "helpos_{$result['id']}"]
+        ];
         continue;
-    if ($result['category'] == null)
+    }
+    if (in_array($catRaw, $datahelp, true)) {
         continue;
-    $datahelp[] = $result['category'];
-    $catId = dechex(crc32($result['category']));
-    $helpCategoryMap[$catId] = $result['category'];
+    }
+    $datahelp[] = $catRaw;
+    $catId = dechex(crc32($catRaw));
+    $helpCategoryMap[$catId] = $catRaw;
     $helpcwtgory['inline_keyboard'][] = [
-        ['text' => $result['category'], 'callback_data' => "helpctg_{$catId}"]
+        ['text' => $catRaw, 'callback_data' => "helpctg_{$catId}"]
     ];
 }
 $helpcwtgory['inline_keyboard'][] = [
@@ -848,7 +854,7 @@ if ($setting['linkappstatus'] == "1") {
 $helpcwtgory['inline_keyboard'][] = [
     ['text' => $textbotlang['users']['backbtn'], 'callback_data' => "backuser"],
 ];
-$json_list_helpـcategory = json_encode($helpcwtgory);
+$json_list_helpـcategory = json_encode($helpcwtgory, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{"inline_keyboard":[]}';
 
 
 //------------------  [ help app ]----------------//

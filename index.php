@@ -538,17 +538,23 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
             $srvCounts['expired'] += $cntVal;
         }
     }
+    $fltBtns = [];
+    if ($srvCounts['active'] > 0) {
+        $fltBtns[] = ['text' => sprintf($textbotlang['users']['status']['filterActive'], $srvCounts['active']), 'callback_data' => 'srvflt_active'];
+    }
+    if ($srvCounts['on_hold'] > 0) {
+        $fltBtns[] = ['text' => sprintf($textbotlang['users']['status']['filterOnHold'], $srvCounts['on_hold']), 'callback_data' => 'srvflt_on_hold'];
+    }
+    if ($srvCounts['expired'] > 0) {
+        $fltBtns[] = ['text' => sprintf($textbotlang['users']['status']['filterExpired'], $srvCounts['expired']), 'callback_data' => 'srvflt_expired'];
+    }
+    $fltRows = [];
+    if (count($fltBtns) > 1) {
+        array_unshift($fltBtns, ['text' => '• ' . sprintf($textbotlang['users']['status']['filterAll'], $srvCounts['all']), 'callback_data' => 'srvflt_all']);
+        $fltRows = array_chunk($fltBtns, 2);
+    }
     $keyboardlists = [
-        'inline_keyboard' => [
-            [
-                ['text' => '• ' . sprintf($textbotlang['users']['status']['filterAll'], $srvCounts['all']), 'callback_data' => 'srvflt_all'],
-                ['text' => sprintf($textbotlang['users']['status']['filterActive'], $srvCounts['active']), 'callback_data' => 'srvflt_active'],
-            ],
-            [
-                ['text' => sprintf($textbotlang['users']['status']['filterOnHold'], $srvCounts['on_hold']), 'callback_data' => 'srvflt_on_hold'],
-                ['text' => sprintf($textbotlang['users']['status']['filterExpired'], $srvCounts['expired']), 'callback_data' => 'srvflt_expired'],
-            ],
-        ],
+        'inline_keyboard' => $fltRows,
     ];
     $stmt = $pdo->prepare("SELECT * FROM invoice WHERE id_user = :from_id AND (status = 'active' OR status = 'end_of_time'  OR status = 'end_of_volume' OR status = 'sendedwarn' OR status = 'send_on_hold') ORDER BY time_sell DESC LIMIT :start_index, :items_per_page");
     $stmt->bindParam(':from_id', $from_id, PDO::PARAM_STR);
@@ -632,21 +638,23 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
         $srvPage = $totalPages;
     }
     $srvOffset = ($srvPage - 1) * $srvPerPage;
-    $lblAll = ($srvFilter === 'all' ? '• ' : '') . sprintf($textbotlang['users']['status']['filterAll'], $srvCounts['all']);
-    $lblAct = ($srvFilter === 'active' ? '• ' : '') . sprintf($textbotlang['users']['status']['filterActive'], $srvCounts['active']);
-    $lblHold = ($srvFilter === 'on_hold' ? '• ' : '') . sprintf($textbotlang['users']['status']['filterOnHold'], $srvCounts['on_hold']);
-    $lblExp = ($srvFilter === 'expired' ? '• ' : '') . sprintf($textbotlang['users']['status']['filterExpired'], $srvCounts['expired']);
+    $fltBtns = [];
+    if ($srvCounts['active'] > 0) {
+        $fltBtns[] = ['text' => ($srvFilter === 'active' ? '• ' : '') . sprintf($textbotlang['users']['status']['filterActive'], $srvCounts['active']), 'callback_data' => 'srvflt_active'];
+    }
+    if ($srvCounts['on_hold'] > 0) {
+        $fltBtns[] = ['text' => ($srvFilter === 'on_hold' ? '• ' : '') . sprintf($textbotlang['users']['status']['filterOnHold'], $srvCounts['on_hold']), 'callback_data' => 'srvflt_on_hold'];
+    }
+    if ($srvCounts['expired'] > 0) {
+        $fltBtns[] = ['text' => ($srvFilter === 'expired' ? '• ' : '') . sprintf($textbotlang['users']['status']['filterExpired'], $srvCounts['expired']), 'callback_data' => 'srvflt_expired'];
+    }
+    $fltRows = [];
+    if (count($fltBtns) > 1) {
+        array_unshift($fltBtns, ['text' => ($srvFilter === 'all' ? '• ' : '') . sprintf($textbotlang['users']['status']['filterAll'], $srvCounts['all']), 'callback_data' => 'srvflt_all']);
+        $fltRows = array_chunk($fltBtns, 2);
+    }
     $keyboardlists = [
-        'inline_keyboard' => [
-            [
-                ['text' => $lblAll, 'callback_data' => 'srvflt_all'],
-                ['text' => $lblAct, 'callback_data' => 'srvflt_active'],
-            ],
-            [
-                ['text' => $lblHold, 'callback_data' => 'srvflt_on_hold'],
-                ['text' => $lblExp, 'callback_data' => 'srvflt_expired'],
-            ],
-        ],
+        'inline_keyboard' => $fltRows,
     ];
     $stmt = $pdo->prepare("SELECT * FROM invoice WHERE id_user = :from_id AND {$whereSql} ORDER BY time_sell DESC LIMIT :srv_offset, :srv_limit");
     $stmt->bindValue(':from_id', $from_id, PDO::PARAM_STR);
@@ -3394,7 +3402,7 @@ $date = time();
         $helpidos['inline_keyboard'][] = [
             ['text' => $textbotlang['users']['backmenu'], 'callback_data' => "backuser"],
         ];
-        $json_list_help = json_encode($helpidos);
+        $json_list_help = json_encode($helpidos, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{"inline_keyboard":[]}';
         if ($datain == "helpbtns") {
             Editmessagetext($from_id, $message_id, $textbotlang['users']['selectoption'], $json_list_help, 'HTML');
         } else {
@@ -3417,7 +3425,7 @@ $date = time();
     $helpidos['inline_keyboard'][] = [
         ['text' => $textbotlang['users']['backmenu'], 'callback_data' => "helpbtns"],
     ];
-    $json_list_help = json_encode($helpidos);
+    $json_list_help = json_encode($helpidos, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{"inline_keyboard":[]}';
     Editmessagetext($from_id, $message_id, $textbotlang['users']['selectoption'], $json_list_help, 'HTML');
 } elseif (preg_match('/^helpos_(.*)/', $datain, $dataget)) {
     deletemessage($from_id, $message_id);
@@ -3437,7 +3445,7 @@ $date = time();
         }
         $helpBackCb = (strlen($helpdata['Media_os']) != 0) ? "helpbtn" : "helpbtns";
         $helpBtnRows[] = [['text' => $textbotlang['users']['status']['backinfo'], 'callback_data' => $helpBackCb]];
-        $backinfoss = json_encode(['inline_keyboard' => $helpBtnRows], JSON_UNESCAPED_UNICODE);
+        $backinfoss = json_encode(['inline_keyboard' => $helpBtnRows], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{"inline_keyboard":[]}';
         if (strlen($helpdata['Media_os']) != 0) {
             if ($helpdata['type_Media_os'] == "video") {
                 telegram('sendvideo', [
@@ -3510,7 +3518,7 @@ $date = time();
     $tkText = $listing['total'] > 0
         ? sprintf($tkLang['myListTitle'], $listing['total'])
         : $tkLang['myListEmpty'];
-    $tkKb = json_encode(['inline_keyboard' => $tkRows], JSON_UNESCAPED_UNICODE);
+    $tkKb = json_encode(['inline_keyboard' => $tkRows], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{"inline_keyboard":[]}';
     if (!empty($datain) && intval($message_id) > 0) {
         Editmessagetext($from_id, $message_id, $tkText, $tkKb, 'HTML');
     } else {
@@ -5252,13 +5260,14 @@ $date = time();
         }
         return true;
     }));
+    $isRtlLang = in_array(strtolower((string) ($user['lang'] ?? 'fa')), ['fa', 'ar'], true);
     $chargeRows = [];
     foreach (array_chunk($presetAmounts, 2) as $pair) {
         $row = [];
         foreach ($pair as $preset) {
             $row[] = ['text' => number_format($preset) . ' ' . $textbotlang['common']['labels']['toman'], 'callback_data' => 'quick_charge_' . $preset];
         }
-        $chargeRows[] = $row;
+        $chargeRows[] = $isRtlLang ? array_reverse($row) : $row;
     }
     $chargeRows[] = [['text' => $textbotlang['keyboard']['customChargeAmount'], 'callback_data' => 'Add_Balance_custom']];
     $chargeRows[] = [['text' => $textbotlang['users']['status']['backinfo'], 'callback_data' => 'account']];

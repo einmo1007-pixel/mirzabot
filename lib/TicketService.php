@@ -422,7 +422,14 @@ final class MirzaTicketService
 
     public static function snippet(string $text, int $len = 28, string $emptyLabel = '-'): string
     {
-        $clean = trim((string) preg_replace('/\s+/u', ' ', strip_tags($text)));
+        $clean = strip_tags($text);
+        if (function_exists('iconv')) {
+            $fixed = @iconv('UTF-8', 'UTF-8//IGNORE', $clean);
+            if (is_string($fixed)) {
+                $clean = $fixed;
+            }
+        }
+        $clean = trim((string) (preg_replace('/\s+/u', ' ', $clean) ?? preg_replace('/\s+/', ' ', $clean)));
         if ($clean === '') {
             return $emptyLabel;
         }
@@ -505,7 +512,7 @@ final class MirzaTicketService
             $rows[] = [['text' => sprintf((string) ($tkLang['btnMediaList'] ?? '%s'), $mediaCount), 'callback_data' => "tkmedia_{$tracking}"]];
         }
         $rows[] = [['text' => (string) ($tkLang['btnBackMyList'] ?? '↪️'), 'callback_data' => 'supporttickets']];
-        return json_encode(['inline_keyboard' => $rows], JSON_UNESCAPED_UNICODE);
+        return json_encode(['inline_keyboard' => $rows], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{"inline_keyboard":[]}';
     }
 
     public static function adminTicketKeyboard(string $tracking, string $status, string $userId, int $mediaCount, array $tkLang = []): string
@@ -535,7 +542,7 @@ final class MirzaTicketService
             ['text' => (string) ($tkLang['btnDelete'] ?? '🗑'), 'callback_data' => "admtkdel_{$tracking}"],
             ['text' => (string) ($tkLang['btnBackAdminList'] ?? '↪️'), 'callback_data' => 'admtk_list_open_1'],
         ];
-        return json_encode(['inline_keyboard' => $rows], JSON_UNESCAPED_UNICODE);
+        return json_encode(['inline_keyboard' => $rows], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{"inline_keyboard":[]}';
     }
 
     public static function adminNotificationKeyboard(string $tracking, array $tkLang = []): string
@@ -544,12 +551,13 @@ final class MirzaTicketService
             'inline_keyboard' => [
                 [
                     ['text' => (string) ($tkLang['btnReplyShort'] ?? '✍️'), 'callback_data' => "admtkreply_{$tracking}"],
-                    ['text' => (string) ($tkLang['btnCloseShort'] ?? '🔒'), 'callback_data' => "admtktoggle_{$tracking}"],
+                    ['text' => (string) ($tkLang['btnPendingShort'] ?? '⏳'), 'callback_data' => "admtksetst_{$tracking}_Pending"],
                 ],
                 [
+                    ['text' => (string) ($tkLang['btnCloseShort'] ?? '🔒'), 'callback_data' => "admtktoggle_{$tracking}"],
                     ['text' => (string) ($tkLang['btnViewFull'] ?? '👁'), 'callback_data' => "admtkview_{$tracking}"],
                 ],
             ],
-        ], JSON_UNESCAPED_UNICODE);
+        ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{"inline_keyboard":[]}';
     }
 }

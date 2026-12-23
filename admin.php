@@ -69,7 +69,7 @@ $backmenu_register([
     "getcronvolumere", "on_hold_day", "getdaycron", "getvolumewarn", "getdaywarn", "getlowbalancealert", "getsessiontimeout",
     "get_trust_channel", "get_quick_charge_amounts",
     "admtk_reply_wait", "admtk_search_wait", "admtk_new_uid", "admtk_new_subject", "admtk_new_body",
-    "hb_title", "hb_url", "ad_name", "ad_percent", "ad_min_price"
+    "hb_title", "hb_url", "ad_name", "ad_percent", "ad_min_price", "ad_days"
 ], $setting_panel);
 $gatewayNumberSettings = [];
 $gatewayTutorialSettings = [];
@@ -1128,14 +1128,15 @@ elseif ($datain == "systemsms") {
         $rId = (string) ($rule['id'] ?? '');
         $rName = (string) ($rule['name'] ?? '');
         $rPct = intval($rule['percent'] ?? 0);
+        $dLabel = MirzaAutoDiscountService::formatDays(is_array($rule['days'] ?? null) ? $rule['days'] : [], $adLang['days'] ?? [], $adLang['allDays'] ?? 'All');
         $kbRows[] = [
-            ['text' => "{$icon} {$rName} ({$rPct}%)", 'callback_data' => "ad_toggle_{$rId}"],
+            ['text' => "{$icon} {$rName} ({$rPct}% | {$dLabel})", 'callback_data' => "ad_toggle_{$rId}"],
             ['text' => $adLang['btnDelete'], 'callback_data' => "ad_del_{$rId}"],
         ];
     }
     $kbRows[] = [['text' => $adLang['btnNew'], 'callback_data' => 'ad_new']];
     $adText = count($rules) > 0 ? $adLang['title'] : $adLang['empty'];
-    $adKb = json_encode(['inline_keyboard' => $kbRows], JSON_UNESCAPED_UNICODE);
+    $adKb = json_encode(['inline_keyboard' => $kbRows], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{"inline_keyboard":[]}';
     if ($datain == 'ad_list' && intval($message_id) > 0) {
         Editmessagetext($from_id, $message_id, $adText, $adKb, 'HTML');
     } else {
@@ -1154,13 +1155,14 @@ elseif ($datain == "systemsms") {
         $rId = (string) ($rule['id'] ?? '');
         $rName = (string) ($rule['name'] ?? '');
         $rPct = intval($rule['percent'] ?? 0);
+        $dLabel = MirzaAutoDiscountService::formatDays(is_array($rule['days'] ?? null) ? $rule['days'] : [], $adLang['days'] ?? [], $adLang['allDays'] ?? 'All');
         $kbRows[] = [
-            ['text' => "{$icon} {$rName} ({$rPct}%)", 'callback_data' => "ad_toggle_{$rId}"],
+            ['text' => "{$icon} {$rName} ({$rPct}% | {$dLabel})", 'callback_data' => "ad_toggle_{$rId}"],
             ['text' => $adLang['btnDelete'], 'callback_data' => "ad_del_{$rId}"],
         ];
     }
     $kbRows[] = [['text' => $adLang['btnNew'], 'callback_data' => 'ad_new']];
-    Editmessagetext($from_id, $message_id, count($rules) > 0 ? $adLang['title'] : $adLang['empty'], json_encode(['inline_keyboard' => $kbRows], JSON_UNESCAPED_UNICODE), 'HTML');
+    Editmessagetext($from_id, $message_id, count($rules) > 0 ? $adLang['title'] : $adLang['empty'], json_encode(['inline_keyboard' => $kbRows], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{"inline_keyboard":[]}', 'HTML');
 } elseif (preg_match('/^ad_del_([A-Za-z0-9]+)$/', $datain, $adDel) && $adminrulecheck['rule'] == "administrator") {
     $adLang = $textbotlang['Admin']['autoDiscount'];
     MirzaAutoDiscountService::delete($adDel[1]);
@@ -1174,13 +1176,14 @@ elseif ($datain == "systemsms") {
         $rId = (string) ($rule['id'] ?? '');
         $rName = (string) ($rule['name'] ?? '');
         $rPct = intval($rule['percent'] ?? 0);
+        $dLabel = MirzaAutoDiscountService::formatDays(is_array($rule['days'] ?? null) ? $rule['days'] : [], $adLang['days'] ?? [], $adLang['allDays'] ?? 'All');
         $kbRows[] = [
-            ['text' => "{$icon} {$rName} ({$rPct}%)", 'callback_data' => "ad_toggle_{$rId}"],
+            ['text' => "{$icon} {$rName} ({$rPct}% | {$dLabel})", 'callback_data' => "ad_toggle_{$rId}"],
             ['text' => $adLang['btnDelete'], 'callback_data' => "ad_del_{$rId}"],
         ];
     }
     $kbRows[] = [['text' => $adLang['btnNew'], 'callback_data' => 'ad_new']];
-    Editmessagetext($from_id, $message_id, count($rules) > 0 ? $adLang['title'] : $adLang['empty'], json_encode(['inline_keyboard' => $kbRows], JSON_UNESCAPED_UNICODE), 'HTML');
+    Editmessagetext($from_id, $message_id, count($rules) > 0 ? $adLang['title'] : $adLang['empty'], json_encode(['inline_keyboard' => $kbRows], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{"inline_keyboard":[]}', 'HTML');
 } elseif ($datain == 'ad_new' && $adminrulecheck['rule'] == "administrator") {
     step('ad_name', $from_id);
     sendmessage($from_id, $textbotlang['Admin']['autoDiscount']['askName'], $backadmin, 'HTML');
@@ -1210,13 +1213,67 @@ elseif ($datain == "systemsms") {
         return;
     }
     $draft = json_decode((string) $user['Processing_value'], true);
+    if (!is_array($draft)) {
+        $draft = [];
+    }
+    $draft['min_price'] = intval($minRaw);
+    $draft['days'] = [];
+    update('user', 'Processing_value', json_encode($draft, JSON_UNESCAPED_UNICODE), 'id', $from_id);
+    step('ad_days', $from_id);
+    $dayOrder = [6, 0, 1, 2, 3, 4, 5];
+    $dayBtns = [];
+    foreach ($dayOrder as $dNum) {
+        $dayBtns[] = ['text' => '▫️ ' . ($adLang['days'][(string) $dNum] ?? (string) $dNum), 'callback_data' => "ad_day_tgl_{$dNum}"];
+    }
+    $dayRows = array_chunk($dayBtns, 2);
+    $dayRows[] = [['text' => $adLang['btnSaveAllDays'], 'callback_data' => 'ad_day_all']];
+    sendmessage($from_id, $adLang['askDays'], json_encode(['inline_keyboard' => $dayRows], JSON_UNESCAPED_UNICODE), 'HTML');
+} elseif (preg_match('/^ad_day_tgl_([0-6])$/', $datain, $adDayM) && $adminrulecheck['rule'] == "administrator") {
+    $adLang = $textbotlang['Admin']['autoDiscount'];
+    $draft = json_decode((string) $user['Processing_value'], true);
+    if (!is_array($draft)) {
+        $draft = [];
+    }
+    $selected = MirzaAutoDiscountService::normalizeDays($draft['days'] ?? []);
+    $dVal = intval($adDayM[1]);
+    if (in_array($dVal, $selected, true)) {
+        $selected = array_values(array_diff($selected, [$dVal]));
+    } else {
+        $selected[] = $dVal;
+        sort($selected);
+    }
+    $draft['days'] = $selected;
+    update('user', 'Processing_value', json_encode($draft, JSON_UNESCAPED_UNICODE), 'id', $from_id);
+    $dayOrder = [6, 0, 1, 2, 3, 4, 5];
+    $dayBtns = [];
+    foreach ($dayOrder as $dNum) {
+        $mark = in_array($dNum, $selected, true) ? '✅ ' : '▫️ ';
+        $dayBtns[] = ['text' => $mark . ($adLang['days'][(string) $dNum] ?? (string) $dNum), 'callback_data' => "ad_day_tgl_{$dNum}"];
+    }
+    $dayRows = array_chunk($dayBtns, 2);
+    $dayRows[] = [
+        ['text' => $adLang['btnSaveSelectedDays'], 'callback_data' => 'ad_day_save'],
+        ['text' => $adLang['btnSaveAllDays'], 'callback_data' => 'ad_day_all'],
+    ];
+    Editmessagetext($from_id, $message_id, $adLang['askDays'], json_encode(['inline_keyboard' => $dayRows], JSON_UNESCAPED_UNICODE), 'HTML');
+} elseif (($datain == 'ad_day_save' || $datain == 'ad_day_all') && $adminrulecheck['rule'] == "administrator") {
+    $adLang = $textbotlang['Admin']['autoDiscount'];
+    $draft = json_decode((string) $user['Processing_value'], true);
+    if (!is_array($draft)) {
+        step('home', $from_id);
+        return;
+    }
+    $days = $datain == 'ad_day_all' ? [] : MirzaAutoDiscountService::normalizeDays($draft['days'] ?? []);
     $created = MirzaAutoDiscountService::create([
         'name' => (string) ($draft['name'] ?? ''),
         'percent' => intval($draft['percent'] ?? 10),
-        'min_price' => intval($minRaw),
+        'min_price' => intval($draft['min_price'] ?? 0),
+        'days' => $days,
     ]);
     step('home', $from_id);
-    sendmessage($from_id, sprintf($adLang['saved'], htmlspecialchars($created['name'], ENT_QUOTES, 'UTF-8'), $created['percent']), json_encode(['inline_keyboard' => [[['text' => $textbotlang['keyboard']['autoDiscountBtn'], 'callback_data' => 'ad_list']]]], JSON_UNESCAPED_UNICODE), 'HTML');
+    $daysLabel = MirzaAutoDiscountService::formatDays($created['days'] ?? [], $adLang['days'] ?? [], $adLang['allDays'] ?? 'All');
+    $savedText = sprintf($adLang['saved'], htmlspecialchars($created['name'], ENT_QUOTES, 'UTF-8'), $created['percent']) . "\n📅 " . $daysLabel;
+    Editmessagetext($from_id, $message_id, $savedText, json_encode(['inline_keyboard' => [[['text' => $textbotlang['keyboard']['autoDiscountBtn'], 'callback_data' => 'ad_list']]]], JSON_UNESCAPED_UNICODE), 'HTML');
 } elseif ($text == $textbotlang['keyboard']['addEducation'] && $adminrulecheck['rule'] == "administrator") {
     sendmessage($from_id, $textbotlang['Admin']['Help']['getAddName'], $backadmin, 'HTML');
     step('add_name_help', $from_id);
@@ -1585,11 +1642,12 @@ elseif ($datain == "systemsms") {
     $kbRows[] = $fRow2;
     foreach ($listing['rows'] as $tkRow) {
         $stIcon = MirzaTicketService::statusIcon((string) $tkRow['status']);
-        $meta = MirzaTicketService::getMeta((string) $tkRow['Tracking']);
-        $title = $meta['subject'] !== '' ? $meta['subject'] : MirzaTicketService::snippet((string) $tkRow['text'], 20, $tkLang['noText']);
+        $safeTrack = substr(MirzaTicketService::cleanTracking((string) $tkRow['Tracking']), 0, 48);
+        $meta = MirzaTicketService::getMeta($safeTrack);
+        $title = $meta['subject'] !== '' ? MirzaTicketService::snippet($meta['subject'], 20, $tkLang['noText']) : MirzaTicketService::snippet((string) $tkRow['text'], 20, $tkLang['noText']);
         $kbRows[] = [[
-            'text' => "{$stIcon} #{$tkRow['Tracking']} | {$tkRow['iduser']} | {$title}",
-            'callback_data' => 'admtkview_' . $tkRow['Tracking'],
+            'text' => "{$stIcon} #{$safeTrack} | {$tkRow['iduser']} | {$title}",
+            'callback_data' => 'admtkview_' . $safeTrack,
         ]];
     }
     if ($listing['pages'] > 1) {
@@ -1608,7 +1666,7 @@ elseif ($datain == "systemsms") {
         ['text' => $tkLang['btnAdminNew'], 'callback_data' => 'admtk_new'],
     ];
     $kbText = sprintf($tkLang['adminHeader'], $counts['open'], $counts['Pending'], $counts['Answered'], $counts['close'], $counts['all']);
-    $kbJson = json_encode(['inline_keyboard' => $kbRows], JSON_UNESCAPED_UNICODE);
+    $kbJson = json_encode(['inline_keyboard' => $kbRows], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{"inline_keyboard":[]}';
     if (isset($admTkListMatch[1]) && intval($message_id) > 0) {
         Editmessagetext($from_id, $message_id, $kbText, $kbJson, 'HTML');
     } else {
@@ -1728,6 +1786,16 @@ elseif ($datain == "systemsms") {
         return;
     }
     MirzaTicketService::setStatus($pdo, $tracking, $newStatus);
+    $statusNoticeKey = match ($newStatus) {
+        'close' => 'adminClosedUserNotice',
+        'Pending' => 'adminPendingUserNotice',
+        'Unseen' => 'adminReopenedUserNotice',
+        default => '',
+    };
+    if ($statusNoticeKey !== '' && isset($tkLang[$statusNoticeKey])) {
+        $uNoticeKb = json_encode(['inline_keyboard' => [[['text' => $tkLang['btnView'], 'callback_data' => "tkopen_{$tracking}"]]]], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        sendmessage($head['iduser'], sprintf($tkLang[$statusNoticeKey], $tracking), $uNoticeKb, 'HTML');
+    }
     $meta = MirzaTicketService::getMeta($tracking);
     Editmessagetext($from_id, $message_id, MirzaTicketService::formatThread($pdo, $tracking, true, $tkLang), MirzaTicketService::adminTicketKeyboard($tracking, $newStatus, (string) $head['iduser'], count($meta['media']), $tkLang), 'HTML');
     if ($callback_query_id) {
