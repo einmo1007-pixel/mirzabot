@@ -377,7 +377,7 @@ $keyboardhelpadmin = json_encode([
     'keyboard' => [
         [['text' => $textbotlang['keyboard']['addEducation']], ['text' => $textbotlang['keyboard']['deleteEducation']]],
         [['text' => $textbotlang['keyboard']['editEducation']], ['text' => $textbotlang['keyboard']['manageHelpButtons']]],
-        [['text' => $textbotlang['keyboard']['importDefaultHelp']]],
+        [['text' => $textbotlang['keyboard']['importDefaultHelp']], ['text' => $textbotlang['keyboard']['manageHelpCategories']]],
         [['text' => $textbotlang['Admin']['backAdminBtn']], ['text' => $textbotlang['Admin']['backMenuBtn']]]
     ],
     'resize_keyboard' => true
@@ -822,57 +822,8 @@ $list_card = [];
     ];
     $json_list_helpkey = json_encode($help_arrke);
 //------------------  [ help list ]----------------//
-$helpcwtgory = ['inline_keyboard' => []];
-$datahelp = [];
 $helpCategoryMap = [];
-$connectItems = [];
-$otherItems = [];
-$faqItems = [];
-$customCats = [];
-foreach ($helpRows as $result) {
-    $catRaw = trim((string) ($result['category'] ?? ''));
-    if ($catRaw === '__connect__') {
-        $connectItems[] = $result;
-    } elseif ($catRaw === '__faq__') {
-        $faqItems[] = $result;
-    } elseif ($catRaw === '__other__' || $catRaw === '' || $catRaw === '0') {
-        $otherItems[] = $result;
-    } else {
-        if (!in_array($catRaw, $datahelp, true)) {
-            $datahelp[] = $catRaw;
-            $catId = dechex(crc32($catRaw));
-            $helpCategoryMap[$catId] = $catRaw;
-            $customCats[] = ['text' => $catRaw, 'callback_data' => "helpctg_{$catId}"];
-        }
-    }
-}
-if (count($connectItems) > 0) {
-    $helpcwtgory['inline_keyboard'][] = [
-        ['text' => $textbotlang['Admin']['Help']['secConnect'], 'callback_data' => 'helpctg_connect'],
-    ];
-}
-foreach ($customCats as $cBtn) {
-    $helpcwtgory['inline_keyboard'][] = [$cBtn];
-}
-foreach ($otherItems as $oItem) {
-    $helpcwtgory['inline_keyboard'][] = [
-        ['text' => (string) $oItem['name_os'], 'callback_data' => "helpos_{$oItem['id']}"],
-    ];
-}
-if (count($faqItems) > 0) {
-    $helpcwtgory['inline_keyboard'][] = [
-        ['text' => $textbotlang['Admin']['Help']['secFaq'], 'callback_data' => 'helpctg_faq'],
-    ];
-}
-if ($setting['linkappstatus'] == "1") {
-    $helpcwtgory['inline_keyboard'][] = [
-        ['text' => $textbotlang['keyboard']['appDownloadLink'], 'callback_data' => "linkappdownlod"],
-    ];
-}
-$helpcwtgory['inline_keyboard'][] = [
-    ['text' => $textbotlang['users']['backbtn'], 'callback_data' => "backuser"],
-];
-$json_list_helpـcategory = json_encode($helpcwtgory, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{"inline_keyboard":[]}';
+$json_list_helpـcategory = MirzaHelpService::buildUserMenu($textbotlang, $setting);
 
 
 //------------------  [ help app ]----------------//
@@ -1165,6 +1116,7 @@ $helpedit = json_encode([
     'keyboard' => [
         [['text' => $textbotlang['keyboard']['editName']], ['text' => $textbotlang['keyboard']['editDescription']]],
         [['text' => $textbotlang['keyboard']['editMedia']], ['text' => $textbotlang['keyboard']['editCategory']]],
+        [['text' => $textbotlang['keyboard']['toggleHelpActive']], ['text' => $textbotlang['keyboard']['editHelpOrder']]],
         [['text' => $textbotlang['Admin']['backAdminBtn']], ['text' => $textbotlang['Admin']['backMenuBtn']]]
     ],
     'resize_keyboard' => true

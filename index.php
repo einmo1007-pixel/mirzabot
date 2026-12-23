@@ -3382,9 +3382,17 @@ $date = time();
     } else {
         sendmessage($from_id, $textbotlang['users']['selectoption'], $json_list_helpـcategory, 'HTML');
     }
-} elseif ($datain == "helpctg_connect" || $datain == "helpctg_faq") {
-    $targetCat = $datain == "helpctg_faq" ? '__faq__' : '__connect__';
-    $helplist = select("help", "*", "category", $targetCat, "fetchAll") ?: [];
+} elseif ($datain == "helpctg_connect" || $datain == "helpctg_faq" || preg_match('/^helpctg_id_(\d+)$/', $datain, $hcIdM)) {
+    if (isset($hcIdM[1])) {
+        $catObj = MirzaHelpService::findCategoryById(intval($hcIdM[1]));
+        if ($catObj === null || !$catObj['active']) {
+            return;
+        }
+        $targetCat = $catObj['slug'];
+    } else {
+        $targetCat = $datain == "helpctg_faq" ? '__faq__' : '__connect__';
+    }
+    $helplist = MirzaHelpService::getItemsByCategory($targetCat, true);
     $helpidos = ['inline_keyboard' => []];
     foreach ($helplist as $result) {
         $helpidos['inline_keyboard'][] = [
@@ -3431,12 +3439,11 @@ $date = time();
             $helpBtnRows[] = [['text' => $hBtn['text'], 'url' => $hBtn['url']]];
         }
         $hCat = trim((string) ($helpdata['category'] ?? ''));
+        $hCatObj = MirzaHelpService::findCategoryBySlug($hCat !== '' && $hCat !== '0' ? $hCat : '__other__');
         if (strlen($helpdata['Media_os']) != 0) {
             $helpBackCb = "helpbtn";
-        } elseif ($hCat === '__connect__') {
-            $helpBackCb = "helpctg_connect";
-        } elseif ($hCat === '__faq__') {
-            $helpBackCb = "helpctg_faq";
+        } elseif ($hCatObj !== null && $hCatObj['grouped']) {
+            $helpBackCb = "helpctg_id_" . $hCatObj['id'];
         } else {
             $helpBackCb = "helpbtns";
         }

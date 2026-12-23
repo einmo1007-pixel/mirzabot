@@ -31,8 +31,8 @@ $backmenu_register = function (array $steps, $keyboard) use (&$backmenu_menus) {
     }
 };
 $backmenu_register(["addchannel", "getremark", "getlinkjoin", "removechannel"], $channelkeyboard);
-$backmenu_register(["add_name_help", "getcatgoryhelp", "add_dec", "remove_help", "getnameforedite"], $keyboardhelpadmin);
-$backmenu_register(["changenamehelp", "changecategoryhelp", "changedeshelp", "changemedia"], $helpedit);
+$backmenu_register(["add_name_help", "getcatgoryhelp", "add_dec", "remove_help", "getnameforedite", "hc_add_title", "hc_ord_wait"], $keyboardhelpadmin);
+$backmenu_register(["changenamehelp", "changecategoryhelp", "changedeshelp", "changemedia", "help_ord_wait"], $helpedit);
 $backmenu_register([
     "get_code", "get_price_code", "getlimitcodedis",
     "get_codesell", "get_price_codesell", "getlimitcode", "gettypecodeagent", "gettimediscount",
@@ -1044,6 +1044,136 @@ elseif ($datain == "systemsms") {
 } elseif ($text == $textbotlang['keyboard']['importDefaultHelp'] && $adminrulecheck['rule'] == "administrator") {
     $res = MirzaHelpService::importDefaults($pdo, true);
     sendmessage($from_id, sprintf($textbotlang['users']['help']['importedResult'], $res['added'], $res['skipped']), $keyboardhelpadmin, 'HTML');
+} elseif (($text == $textbotlang['keyboard']['manageHelpCategories'] || $datain == 'hc_list') && $adminrulecheck['rule'] == "administrator") {
+    $hLang = $textbotlang['Admin']['Help'];
+    $cats = MirzaHelpService::getCategories(false);
+    $kbRows = [];
+    foreach ($cats as $cat) {
+        $stIcon = $cat['active'] ? '🟢' : '🔴';
+        $mIcon = $cat['grouped'] ? '📁' : '📄';
+        $cLbl = MirzaHelpService::categoryLabel($cat, $hLang);
+        $kbRows[] = [['text' => "{$stIcon} {$mIcon} [{$cat['sort_order']}] {$cLbl}", 'callback_data' => 'hc_open_' . $cat['id']]];
+    }
+    $kbRows[] = [['text' => $hLang['btnAddCategory'], 'callback_data' => 'hc_add']];
+    $kbJson = json_encode(['inline_keyboard' => $kbRows], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{"inline_keyboard":[]}';
+    if ($datain == 'hc_list' && intval($message_id) > 0) {
+        Editmessagetext($from_id, $message_id, $hLang['catManagerTitle'], $kbJson, 'HTML');
+    } else {
+        sendmessage($from_id, $hLang['catManagerTitle'], $kbJson, 'HTML');
+    }
+} elseif (preg_match('/^hc_open_(\d+)$/', $datain, $hcM) && $adminrulecheck['rule'] == "administrator") {
+    $hLang = $textbotlang['Admin']['Help'];
+    $cat = MirzaHelpService::findCategoryById(intval($hcM[1]));
+    if ($cat === null) {
+        return;
+    }
+    $cLbl = htmlspecialchars(MirzaHelpService::categoryLabel($cat, $hLang), ENT_QUOTES, 'UTF-8');
+    $stText = $cat['active'] ? $hLang['statusOn'] : $hLang['statusOff'];
+    $mdText = $cat['grouped'] ? $hLang['modeGrouped'] : $hLang['modeDirect'];
+    $info = sprintf($hLang['catDetail'], $cLbl, $stText, $mdText, $cat['sort_order']);
+    $kbRows = [
+        [
+            ['text' => $cat['active'] ? $hLang['btnDisable'] : $hLang['btnEnable'], 'callback_data' => 'hc_tgl_' . $cat['id']],
+            ['text' => $cat['grouped'] ? $hLang['btnSetDirect'] : $hLang['btnSetGrouped'], 'callback_data' => 'hc_mode_' . $cat['id']],
+        ],
+        [
+            ['text' => $hLang['btnSetOrder'], 'callback_data' => 'hc_ord_' . $cat['id']],
+        ],
+    ];
+    if (!$cat['is_system']) {
+        $kbRows[] = [['text' => $hLang['btnDeleteCat'], 'callback_data' => 'hc_del_' . $cat['id']]];
+    }
+    $kbRows[] = [['text' => $textbotlang['users']['backmenu'], 'callback_data' => 'hc_list']];
+    Editmessagetext($from_id, $message_id, $info, json_encode(['inline_keyboard' => $kbRows], JSON_UNESCAPED_UNICODE), 'HTML');
+} elseif (preg_match('/^hc_tgl_(\d+)$/', $datain, $hcTglM) && $adminrulecheck['rule'] == "administrator") {
+    $cid = intval($hcTglM[1]);
+    MirzaHelpService::toggleCategoryActive($cid);
+    $hLang = $textbotlang['Admin']['Help'];
+    $cat = MirzaHelpService::findCategoryById($cid);
+    if ($cat === null) {
+        return;
+    }
+    $cLbl = htmlspecialchars(MirzaHelpService::categoryLabel($cat, $hLang), ENT_QUOTES, 'UTF-8');
+    $stText = $cat['active'] ? $hLang['statusOn'] : $hLang['statusOff'];
+    $mdText = $cat['grouped'] ? $hLang['modeGrouped'] : $hLang['modeDirect'];
+    $info = sprintf($hLang['catDetail'], $cLbl, $stText, $mdText, $cat['sort_order']);
+    $kbRows = [
+        [
+            ['text' => $cat['active'] ? $hLang['btnDisable'] : $hLang['btnEnable'], 'callback_data' => 'hc_tgl_' . $cat['id']],
+            ['text' => $cat['grouped'] ? $hLang['btnSetDirect'] : $hLang['btnSetGrouped'], 'callback_data' => 'hc_mode_' . $cat['id']],
+        ],
+        [['text' => $hLang['btnSetOrder'], 'callback_data' => 'hc_ord_' . $cat['id']]],
+    ];
+    if (!$cat['is_system']) {
+        $kbRows[] = [['text' => $hLang['btnDeleteCat'], 'callback_data' => 'hc_del_' . $cat['id']]];
+    }
+    $kbRows[] = [['text' => $textbotlang['users']['backmenu'], 'callback_data' => 'hc_list']];
+    Editmessagetext($from_id, $message_id, $info, json_encode(['inline_keyboard' => $kbRows], JSON_UNESCAPED_UNICODE), 'HTML');
+} elseif (preg_match('/^hc_mode_(\d+)$/', $datain, $hcMdM) && $adminrulecheck['rule'] == "administrator") {
+    $cid = intval($hcMdM[1]);
+    MirzaHelpService::toggleCategoryGrouped($cid);
+    $hLang = $textbotlang['Admin']['Help'];
+    $cat = MirzaHelpService::findCategoryById($cid);
+    if ($cat === null) {
+        return;
+    }
+    $cLbl = htmlspecialchars(MirzaHelpService::categoryLabel($cat, $hLang), ENT_QUOTES, 'UTF-8');
+    $stText = $cat['active'] ? $hLang['statusOn'] : $hLang['statusOff'];
+    $mdText = $cat['grouped'] ? $hLang['modeGrouped'] : $hLang['modeDirect'];
+    $info = sprintf($hLang['catDetail'], $cLbl, $stText, $mdText, $cat['sort_order']);
+    $kbRows = [
+        [
+            ['text' => $cat['active'] ? $hLang['btnDisable'] : $hLang['btnEnable'], 'callback_data' => 'hc_tgl_' . $cat['id']],
+            ['text' => $cat['grouped'] ? $hLang['btnSetDirect'] : $hLang['btnSetGrouped'], 'callback_data' => 'hc_mode_' . $cat['id']],
+        ],
+        [['text' => $hLang['btnSetOrder'], 'callback_data' => 'hc_ord_' . $cat['id']]],
+    ];
+    if (!$cat['is_system']) {
+        $kbRows[] = [['text' => $hLang['btnDeleteCat'], 'callback_data' => 'hc_del_' . $cat['id']]];
+    }
+    $kbRows[] = [['text' => $textbotlang['users']['backmenu'], 'callback_data' => 'hc_list']];
+    Editmessagetext($from_id, $message_id, $info, json_encode(['inline_keyboard' => $kbRows], JSON_UNESCAPED_UNICODE), 'HTML');
+} elseif (preg_match('/^hc_ord_(\d+)$/', $datain, $hcOrdM) && $adminrulecheck['rule'] == "administrator") {
+    update('user', 'Processing_value', $hcOrdM[1], 'id', $from_id);
+    step('hc_ord_wait', $from_id);
+    sendmessage($from_id, $textbotlang['Admin']['Help']['askCatOrder'], $backadmin, 'HTML');
+} elseif ($user['step'] == 'hc_ord_wait' && isset($text) && $adminrulecheck['rule'] == "administrator") {
+    $ord = trim((string) $text);
+    if (!ctype_digit($ord)) {
+        sendmessage($from_id, $textbotlang['Admin']['Help']['invalidOrder'], $backadmin, 'HTML');
+        return;
+    }
+    $cid = intval($user['Processing_value']);
+    MirzaHelpService::setCategoryOrder($cid, intval($ord));
+    step('home', $from_id);
+    sendmessage($from_id, $textbotlang['Admin']['Help']['catOrderSaved'], json_encode(['inline_keyboard' => [[['text' => $textbotlang['users']['backmenu'], 'callback_data' => "hc_open_{$cid}"]]]], JSON_UNESCAPED_UNICODE), 'HTML');
+} elseif (preg_match('/^hc_del_(\d+)$/', $datain, $hcDelM) && $adminrulecheck['rule'] == "administrator") {
+    MirzaHelpService::deleteCustomCategory(intval($hcDelM[1]));
+    if ($callback_query_id) {
+        telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id, 'text' => $textbotlang['Admin']['Help']['catDeleted']]);
+    }
+    $hLang = $textbotlang['Admin']['Help'];
+    $cats = MirzaHelpService::getCategories(false);
+    $kbRows = [];
+    foreach ($cats as $cat) {
+        $stIcon = $cat['active'] ? '🟢' : '🔴';
+        $mIcon = $cat['grouped'] ? '📁' : '📄';
+        $cLbl = MirzaHelpService::categoryLabel($cat, $hLang);
+        $kbRows[] = [['text' => "{$stIcon} {$mIcon} [{$cat['sort_order']}] {$cLbl}", 'callback_data' => 'hc_open_' . $cat['id']]];
+    }
+    $kbRows[] = [['text' => $hLang['btnAddCategory'], 'callback_data' => 'hc_add']];
+    Editmessagetext($from_id, $message_id, $hLang['catManagerTitle'], json_encode(['inline_keyboard' => $kbRows], JSON_UNESCAPED_UNICODE), 'HTML');
+} elseif ($datain == 'hc_add' && $adminrulecheck['rule'] == "administrator") {
+    step('hc_add_title', $from_id);
+    sendmessage($from_id, $textbotlang['Admin']['Help']['askNewCatTitle'], $backadmin, 'HTML');
+} elseif ($user['step'] == 'hc_add_title' && $text && $adminrulecheck['rule'] == "administrator") {
+    $created = MirzaHelpService::addCustomCategory(trim((string) $text), true, 25);
+    step('home', $from_id);
+    if ($created === null) {
+        sendmessage($from_id, $textbotlang['users']['erroroccurred'], $keyboardhelpadmin, 'HTML');
+        return;
+    }
+    sendmessage($from_id, sprintf($textbotlang['Admin']['Help']['catAdded'], htmlspecialchars($created['title'], ENT_QUOTES, 'UTF-8')), json_encode(['inline_keyboard' => [[['text' => $textbotlang['users']['backmenu'], 'callback_data' => 'hc_open_' . $created['id']]]]], JSON_UNESCAPED_UNICODE), 'HTML');
 } elseif (($text == $textbotlang['keyboard']['manageHelpButtons'] || $datain == 'hb_list') && $adminrulecheck['rule'] == "administrator") {
     $hLang = $textbotlang['users']['help'];
     $helpRows = select("help", "*", null, null, "fetchAll") ?: [];
@@ -1290,15 +1420,20 @@ elseif ($datain == "systemsms") {
     $stmt = $pdo->prepare("INSERT IGNORE INTO help (name_os) VALUES (?)");
     $stmt->execute([$text]);
     update("user", "Processing_value", $text, "id", $from_id);
-    $secKb = json_encode([
-        'inline_keyboard' => [
-            [['text' => $textbotlang['Admin']['Help']['secConnect'], 'callback_data' => 'helpsec_connect']],
-            [['text' => $textbotlang['Admin']['Help']['secOther'], 'callback_data' => 'helpsec_other']],
-            [['text' => $textbotlang['Admin']['Help']['secFaq'], 'callback_data' => 'helpsec_faq']],
-        ]
-    ], JSON_UNESCAPED_UNICODE);
-    sendmessage($from_id, $textbotlang['Admin']['Help']['askSection'], $secKb, 'HTML');
+    $secRows = [];
+    foreach (MirzaHelpService::getCategories(false) as $hCatRow) {
+        $secRows[] = [['text' => MirzaHelpService::categoryLabel($hCatRow, $textbotlang['Admin']['Help']), 'callback_data' => 'helpsec_id_' . $hCatRow['id']]];
+    }
+    sendmessage($from_id, $textbotlang['Admin']['Help']['askSection'], json_encode(['inline_keyboard' => $secRows], JSON_UNESCAPED_UNICODE), 'HTML');
     step('getcatgoryhelp', $from_id);
+} elseif (preg_match('/^helpsec_id_(\d+)$/', $datain, $hSecIdM) && $adminrulecheck['rule'] == "administrator") {
+    $hCatObj = MirzaHelpService::findCategoryById(intval($hSecIdM[1]));
+    if ($hCatObj === null) {
+        return;
+    }
+    update("help", "category", $hCatObj['slug'], "name_os", $user['Processing_value']);
+    Editmessagetext($from_id, $message_id, $textbotlang['Admin']['Help']['getAddDesc'], null, 'HTML');
+    step('add_dec', $from_id);
 } elseif (preg_match('/^helpsec_(connect|other|faq)$/', $datain, $hSecM) && $adminrulecheck['rule'] == "administrator") {
     $catVal = '__' . $hSecM[1] . '__';
     update("help", "category", $catVal, "name_os", $user['Processing_value']);
@@ -4465,15 +4600,37 @@ if ($datain == "settimecornremove" && $adminrulecheck['rule'] == "administrator"
     sendmessage($from_id, $textbotlang['Admin']['Help']['nameUpdated'], $helpedit, 'HTML');
     step('home', $from_id);
 } elseif ($text == $textbotlang['keyboard']['editCategory'] && $adminrulecheck['rule'] == "administrator") {
-    $secKb = json_encode([
-        'inline_keyboard' => [
-            [['text' => $textbotlang['Admin']['Help']['secConnect'], 'callback_data' => 'helpeditsec_connect']],
-            [['text' => $textbotlang['Admin']['Help']['secOther'], 'callback_data' => 'helpeditsec_other']],
-            [['text' => $textbotlang['Admin']['Help']['secFaq'], 'callback_data' => 'helpeditsec_faq']],
-        ]
-    ], JSON_UNESCAPED_UNICODE);
-    sendmessage($from_id, $textbotlang['Admin']['Help']['askSection'], $secKb, 'HTML');
+    $secRows = [];
+    foreach (MirzaHelpService::getCategories(false) as $hCatRow) {
+        $secRows[] = [['text' => MirzaHelpService::categoryLabel($hCatRow, $textbotlang['Admin']['Help']), 'callback_data' => 'helpeditsec_id_' . $hCatRow['id']]];
+    }
+    sendmessage($from_id, $textbotlang['Admin']['Help']['askSection'], json_encode(['inline_keyboard' => $secRows], JSON_UNESCAPED_UNICODE), 'HTML');
     step('changecategoryhelp', $from_id);
+} elseif (preg_match('/^helpeditsec_id_(\d+)$/', $datain, $hEditIdM) && $adminrulecheck['rule'] == "administrator") {
+    $hCatObj = MirzaHelpService::findCategoryById(intval($hEditIdM[1]));
+    if ($hCatObj === null) {
+        return;
+    }
+    update("help", "category", $hCatObj['slug'], "name_os", $user['Processing_value']);
+    deletemessage($from_id, $message_id);
+    sendmessage($from_id, $textbotlang['Admin']['Help']['categoryUpdated'], $helpedit, 'HTML');
+    step('home', $from_id);
+} elseif ($text == $textbotlang['keyboard']['toggleHelpActive'] && $adminrulecheck['rule'] == "administrator") {
+    $st = MirzaHelpService::toggleItemActive((string) $user['Processing_value']);
+    $msg = $st ? $textbotlang['Admin']['Help']['itemEnabled'] : $textbotlang['Admin']['Help']['itemDisabled'];
+    sendmessage($from_id, $msg, $helpedit, 'HTML');
+} elseif ($text == $textbotlang['keyboard']['editHelpOrder'] && $adminrulecheck['rule'] == "administrator") {
+    sendmessage($from_id, $textbotlang['Admin']['Help']['askItemOrder'], $backadmin, 'HTML');
+    step('help_ord_wait', $from_id);
+} elseif ($user['step'] == 'help_ord_wait' && isset($text) && $adminrulecheck['rule'] == "administrator") {
+    $ord = trim((string) $text);
+    if (!ctype_digit($ord)) {
+        sendmessage($from_id, $textbotlang['Admin']['Help']['invalidOrder'], $backadmin, 'HTML');
+        return;
+    }
+    MirzaHelpService::setItemOrder((string) $user['Processing_value'], intval($ord));
+    sendmessage($from_id, $textbotlang['Admin']['Help']['itemOrderSaved'], $helpedit, 'HTML');
+    step('home', $from_id);
 } elseif (preg_match('/^helpeditsec_(connect|other|faq)$/', $datain, $hEditSecM) && $adminrulecheck['rule'] == "administrator") {
     update("help", "category", '__' . $hEditSecM[1] . '__', "name_os", $user['Processing_value']);
     deletemessage($from_id, $message_id);
