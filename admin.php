@@ -6663,6 +6663,11 @@ elseif ($text == $textbotlang['keyboard']['hidePanelForUser'] && $adminrulecheck
     step("home", $from_id);
     [$affiliateText, $affiliateKeyboard] = affiliateSettingsMenu();
     Editmessagetext($from_id, $message_id, $affiliateText, $affiliateKeyboard);
+} elseif ($datain == "affiliate-bannertoggle" && $adminrulecheck['rule'] == "administrator") {
+    $curBanner = (config_all('setting')['affiliate_banner'] ?? '1') != '0' ? '0' : '1';
+    config_set('setting', 'affiliate_banner', $curBanner);
+    [$affiliateText, $affiliateKeyboard] = affiliateSettingsMenu();
+    Editmessagetext($from_id, $message_id, $affiliateText, $affiliateKeyboard);
 } elseif (preg_match('/^affiliate-(commission|firstbuy|startgift)$/', $datain, $dataget) && $adminrulecheck['rule'] == "administrator") {
     $affiliateSetting = select("affiliates", "*", null, null, "select");
     [$column, $on, $off] = [

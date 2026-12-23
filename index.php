@@ -470,9 +470,20 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
 } elseif ($text == "version") {
     sendmessage($from_id, file_get_contents('version'), null, 'html');
 } elseif ($text == $textbotlang['users']['backbtn'] || $datain == "backuser") {
-    if ($datain == "backuser")
-        deletemessage($from_id, $message_id);
-    $message_id = sendmessage($from_id, $textbotlang['users']['back'], $keyboard, 'html');
+    $cbMsg = $update['callback_query']['message'] ?? [];
+    $cbIsMedia = is_array($cbMsg) && (isset($cbMsg['photo']) || isset($cbMsg['video']) || isset($cbMsg['document']) || isset($cbMsg['animation']));
+    if ($datain == "backuser" && ($setting['inlinebtnmain'] ?? '') == 'oninline' && intval($message_id) > 0 && !$cbIsMedia) {
+        $editBackRes = Editmessagetext($from_id, $message_id, $textbotlang['users']['back'], $keyboard, 'HTML');
+        if (empty($editBackRes['ok'])) {
+            deletemessage($from_id, $message_id);
+            sendmessage($from_id, $textbotlang['users']['back'], $keyboard, 'html');
+        }
+    } else {
+        if ($datain == "backuser" && intval($message_id) > 0) {
+            deletemessage($from_id, $message_id);
+        }
+        sendmessage($from_id, $textbotlang['users']['back'], $keyboard, 'html');
+    }
     step('home', $from_id);
     update("user", "Processing_value", "0", "id", $from_id);
     update("user", "Processing_value_one", "0", "id", $from_id);
@@ -2049,7 +2060,11 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
             $service_order_id = $pdo->lastInsertId();
             update("user", "Processing_value", $Balance_prim, "id", $from_id);
             update("user", "Processing_value_one", $service_order_id, "id", $from_id);
-            sendmessage($from_id, $textbotlang['users']['sell']['noCredit'], $step_payment, 'HTML');
+            if (intval($message_id) > 0 && !empty($datain)) {
+                Editmessagetext($from_id, $message_id, $textbotlang['users']['sell']['noCredit'], $step_payment, 'HTML');
+            } else {
+                sendmessage($from_id, $textbotlang['users']['sell']['noCredit'], $step_payment, 'HTML');
+            }
             step('get_step_payment_service', $from_id);
             return;
         }
@@ -4562,7 +4577,11 @@ $date = time();
             update("invoice", "payable_amount", $Balance_prim, "id_invoice", $randomString);
             update("user", "Processing_value", $Balance_prim, "id", $from_id);
             update("user", "Processing_value_one", $randomString, "id", $from_id);
-            sendmessage($from_id, $textbotlang['users']['sell']['noCredit'], $step_payment, 'HTML');
+            if (intval($message_id) > 0 && !empty($datain)) {
+                Editmessagetext($from_id, $message_id, $textbotlang['users']['sell']['noCredit'], $step_payment, 'HTML');
+            } else {
+                sendmessage($from_id, $textbotlang['users']['sell']['noCredit'], $step_payment, 'HTML');
+            }
             step('get_step_payment_buy', $from_id);
         }
         return;
@@ -5131,7 +5150,11 @@ $date = time();
             if ($Balance_prims <= 1)
                 $Balance_prims = 0;
             update("user", "Processing_value", $Balance_prim, "id", $from_id);
-            sendmessage($from_id, $textbotlang['users']['sell']['noCredit'], $step_payment, 'HTML');
+            if (intval($message_id) > 0 && !empty($datain)) {
+                Editmessagetext($from_id, $message_id, $textbotlang['users']['sell']['noCredit'], $step_payment, 'HTML');
+            } else {
+                sendmessage($from_id, $textbotlang['users']['sell']['noCredit'], $step_payment, 'HTML');
+            }
             step('get_step_payment', $from_id);
             return;
         }
@@ -6637,15 +6660,19 @@ $date = time();
 
     $banner_text = $banner_content . "\n\n🔗 " . $bot_link_html;
 
-    if (!empty($affiliates['id_media']) && strlen($affiliates['id_media']) >= 5 && $affiliates['id_media'] !== 'none') {
-        telegram('sendphoto', [
-            'chat_id' => $from_id,
-            'photo' => $affiliates['id_media'],
-            'caption' => $banner_text,
-            'parse_mode' => "HTML",
-        ]);
-    } else {
-        sendmessage($from_id, $banner_text, null, 'HTML');
+    $isInlineMode = ($setting['inlinebtnmain'] ?? '') == 'oninline';
+    $bannerEnabled = ($setting['affiliate_banner'] ?? '1') != '0';
+    if (!$isInlineMode && $bannerEnabled) {
+        if (!empty($affiliates['id_media']) && strlen($affiliates['id_media']) >= 5 && $affiliates['id_media'] !== 'none') {
+            telegram('sendphoto', [
+                'chat_id' => $from_id,
+                'photo' => $affiliates['id_media'],
+                'caption' => $banner_text,
+                'parse_mode' => "HTML",
+            ]);
+        } else {
+            sendmessage($from_id, $banner_text, null, 'HTML');
+        }
     }
     $affiliatescommission = select("affiliates", "*", null, null, "select");
     $sqlPanel = sprintf("SELECT COUNT(*) AS orders, SUM(price_product) AS total_price\n                 FROM invoice \n                 WHERE Status IN ('active', 'end_of_time', 'sendedwarn', 'send_on_hold') \n                 AND refral = '%s'\n                 AND name_product != '{$textbotlang['common']['labels']['testServiceName']}'", $from_id);
@@ -6653,14 +6680,14 @@ $date = time();
     $stmt->execute();
     $inforefral = $stmt->fetch(PDO::FETCH_ASSOC);
     $inforefral['total_price'] = ($inforefral['total_price'] * $setting['affiliatespercentage']) / 100;
-    $keyboard_share = json_encode([
-        'inline_keyboard' => [
-            [
-                ['text' => $textbotlang['keyboard']['receiveMembershipGift'], 'callback_data' => "get_gift_start", 'style' => 'success'],
-                ['text' => $textbotlang['keyboard']['shareLink'], 'url' => "https://t.me/share/url?url=" . urlencode($bot_target_url)],
-            ],
-        ]
-    ]);
+    $shareRows = [
+        [['text' => 'کپی لینک دعوت', 'copy_text' => ['text' => $bot_target_url]]],
+        [['text' => $textbotlang['keyboard']['receiveMembershipGift'], 'callback_data' => "get_gift_start", 'style' => 'success']],
+    ];
+    if ($isInlineMode) {
+        $shareRows[] = [['text' => $textbotlang['users']['backbtn'], 'callback_data' => 'backuser']];
+    }
+    $keyboard_share = json_encode(['inline_keyboard' => $shareRows], JSON_UNESCAPED_UNICODE);
     $text_start = "";
     $text_porsant = "";
     $Percent_porsant = $setting['affiliatespercentage'];
@@ -6673,7 +6700,11 @@ $date = time();
     }
     $textaffiliates = sprintf($textbotlang['users']['affiliates']['welcomeGiftInfo'], $text_start, $text_porsant, $user['affiliatescount'], $inforefral['orders'], $sum_order);
 
-    sendmessage($from_id, $textaffiliates, $keyboard_share, 'HTML');
+    if ($datain == "affiliatesbtn" && intval($message_id) > 0) {
+        Editmessagetext($from_id, $message_id, $textaffiliates, $keyboard_share, 'HTML');
+    } else {
+        sendmessage($from_id, $textaffiliates, $keyboard_share, 'HTML');
+    }
 } elseif ($datain == "get_gift_start") {
     $gift_status = select("affiliates", "*", null, null, "select");
     if ($gift_status['Discount'] == "offDiscountaffiliates") {
@@ -6802,7 +6833,11 @@ $date = time();
             }
             $Balance_prim = $volume - $user['Balance'];
             update("user", "Processing_value", $Balance_prim, "id", $from_id);
-            sendmessage($from_id, $textbotlang['users']['sell']['noCredit'], $step_payment, 'HTML');
+            if (intval($message_id) > 0 && !empty($datain)) {
+                Editmessagetext($from_id, $message_id, $textbotlang['users']['sell']['noCredit'], $step_payment, 'HTML');
+            } else {
+                sendmessage($from_id, $textbotlang['users']['sell']['noCredit'], $step_payment, 'HTML');
+            }
             step('get_step_payment', $from_id);
             return;
         }
@@ -7470,7 +7505,11 @@ $date = time();
             }
             $Balance_prim = $prodcut['price_product'] - $user['Balance'];
             update("user", "Processing_value", $Balance_prim, "id", $from_id);
-            sendmessage($from_id, $textbotlang['users']['sell']['noCredit'], $step_payment, 'HTML');
+            if (intval($message_id) > 0 && !empty($datain)) {
+                Editmessagetext($from_id, $message_id, $textbotlang['users']['sell']['noCredit'], $step_payment, 'HTML');
+            } else {
+                sendmessage($from_id, $textbotlang['users']['sell']['noCredit'], $step_payment, 'HTML');
+            }
             step('get_step_payment', $from_id);
             return;
         }
