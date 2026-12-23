@@ -61,7 +61,9 @@ function sendUserNoticeWithMenu($chatId, $noticeText, $menuKeyboard, $parseMode 
 {
     global $setting, $textbotlang;
     $isInline = (($setting['inlinebtnmain'] ?? '') === 'oninline');
-    if ($isInline && isset($textbotlang['users']['text_start']) && $noticeText !== $textbotlang['users']['text_start']) {
+    $strCheck = trim(strip_tags((string) $noticeText));
+    $isErrNotice = str_starts_with($strCheck, '❌') || str_starts_with($strCheck, '⚠️') || str_contains($strCheck, 'خطا') || str_contains($strCheck, 'نامعتبر') || stripos($strCheck, 'error') !== false;
+    if ($isInline && !$isErrNotice && isset($textbotlang['users']['text_start']) && $noticeText !== $textbotlang['users']['text_start']) {
         $res = sendmessage($chatId, $noticeText, null, $parseMode);
         sendmessage($chatId, $textbotlang['users']['text_start'], $menuKeyboard, $parseMode);
         return $res;
@@ -335,7 +337,14 @@ if (strpos($text, "/start ") !== false && $user['step'] != "gettextSystemMessage
                 sendmessage($affiliatesid, sprintf($textbotlang['users']['affiliates']['newReferralJoined'], $username), null, 'HTML');
                 $stmt = $pdo->prepare("INSERT IGNORE INTO reagent_report (user_id, get_gift, time, reagent) VALUES (?, ?, ?, ?)");
                 $dateacc = date('Y/m/d H:i:s');
+                $affGiftCfg = select("affiliates", "*", null, null, "select");
                 $type_gift = 0;
+                if (is_array($affGiftCfg) && ($affGiftCfg['Discount'] ?? '') === 'onDiscountaffiliates' && intval($affGiftCfg['price_Discount'] ?? 0) > 0) {
+                    $giftAmt = intval($affGiftCfg['price_Discount']);
+                    addBalance($from_id, $giftAmt);
+                    $type_gift = 1;
+                    sendmessage($from_id, sprintf($textbotlang['users']['affiliates']['membershipGiftInfo'], number_format($giftAmt)), null, 'HTML');
+                }
                 $stmt->execute([$from_id, $type_gift, $dateacc, $affiliatesid]);
             } else {
                 sendmessage($from_id, $textbotlang['users']['affiliates']['affiliateedago'], null, 'html');
@@ -6706,7 +6715,6 @@ $date = time();
     $inforefral['total_price'] = ($inforefral['total_price'] * $setting['affiliatespercentage']) / 100;
     $shareRows = [
         [['text' => 'کپی لینک دعوت', 'copy_text' => ['text' => $bot_target_url]]],
-        [['text' => $textbotlang['keyboard']['receiveMembershipGift'], 'callback_data' => "get_gift_start", 'style' => 'success']],
     ];
     if ($isInlineMode) {
         $shareRows[] = [['text' => $textbotlang['users']['backbtn'], 'callback_data' => 'backuser']];
@@ -6929,7 +6937,12 @@ $date = time();
         ]);
     }
 } elseif ($datain == "searchservice") {
-    sendmessage($from_id, $textbotlang['users']['search']['usernamgeget'], $backuser, 'HTML');
+    $srchBackKb = json_encode(['inline_keyboard' => [[['text' => $textbotlang['users']['status']['backlist'], 'callback_data' => 'backorder']]]], JSON_UNESCAPED_UNICODE);
+    if (($setting['inlinebtnmain'] ?? '') === 'oninline' && intval($message_id) > 0) {
+        Editmessagetext($from_id, $message_id, $textbotlang['users']['search']['usernamgeget'], $srchBackKb, 'HTML');
+    } else {
+        sendmessage($from_id, $textbotlang['users']['search']['usernamgeget'], $backuser, 'HTML');
+    }
     step('getuseragnetservice', $from_id);
 } elseif ($datain == "Responseuser") {
     step('getmessageAsuser', $from_id);
