@@ -242,9 +242,7 @@ function applyUserButtonStyles(&$datas)
                         mb_strpos($text, 'تأیید') !== false ||
                         mb_strpos($text, 'خرید') !== false ||
                         mb_strpos($text, 'افزایش موجودی') !== false ||
-                        mb_strpos($text, 'تمدید') !== false ||
-                        mb_strpos($text, 'ثبت تیکت') !== false ||
-                        mb_strpos($text, 'دریافت') !== false
+                        mb_strpos($text, 'ثبت تیکت') !== false
                     )
                 ) {
                     $style = 'success';
