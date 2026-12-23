@@ -61,9 +61,7 @@ function sendUserNoticeWithMenu($chatId, $noticeText, $menuKeyboard, $parseMode 
 {
     global $setting, $textbotlang;
     $isInline = (($setting['inlinebtnmain'] ?? '') === 'oninline');
-    $strCheck = trim(strip_tags((string) $noticeText));
-    $isErrNotice = str_starts_with($strCheck, '❌') || str_starts_with($strCheck, '⚠️') || str_contains($strCheck, 'خطا') || str_contains($strCheck, 'نامعتبر') || stripos($strCheck, 'error') !== false;
-    if ($isInline && !$isErrNotice && isset($textbotlang['users']['text_start']) && $noticeText !== $textbotlang['users']['text_start']) {
+    if ($isInline && isset($textbotlang['users']['text_start']) && $noticeText !== $textbotlang['users']['text_start']) {
         $res = sendmessage($chatId, $noticeText, null, $parseMode);
         sendmessage($chatId, $textbotlang['users']['text_start'], $menuKeyboard, $parseMode);
         return $res;
@@ -342,6 +340,8 @@ if (strpos($text, "/start ") !== false && $user['step'] != "gettextSystemMessage
                 if (is_array($affGiftCfg) && ($affGiftCfg['Discount'] ?? '') === 'onDiscountaffiliates' && intval($affGiftCfg['price_Discount'] ?? 0) > 0) {
                     $giftAmt = intval($affGiftCfg['price_Discount']);
                     addBalance($from_id, $giftAmt);
+                    addBalance($affiliatesid, $giftAmt);
+                    sendmessage($affiliatesid, sprintf($textbotlang['users']['affiliates']['membershipGiftInfo'], number_format($giftAmt)), null, 'HTML');
                     $type_gift = 1;
                     sendmessage($from_id, sprintf($textbotlang['users']['affiliates']['membershipGiftInfo'], number_format($giftAmt)), null, 'HTML');
                 }
@@ -3935,8 +3935,31 @@ $date = time();
     if ($setting['verifybucodeuser'] == "onverify" and $setting['verifystart'] == "onverify") {
         $textinvite = sprintf($textbotlang['users']['affiliates']['referralLink'], $usernamebot, $user['codeInvitation']);
     }
-    $groupLine = (!empty($user['agent']) && $user['agent'] !== 'f') ? "\n🔖 گروه کاربری: " . $groupuser : "";
-    $text_account = sprintf($textbotlang['users']['account']['info'], $from_id, $Balanceuser, $countorder, $countpayment, $groupLine, $textscore, $textinvite);
+    $refIncomeStmt = $pdo->prepare("SELECT COALESCE(SUM(price_product), 0) FROM invoice WHERE Status IN ('active', 'end_of_time', 'sendedwarn', 'send_on_hold') AND refral = ? AND name_product != ?");
+    $refIncomeStmt->execute([$from_id, $textbotlang['common']['labels']['testServiceName']]);
+    $refIncome = number_format(((float) $refIncomeStmt->fetchColumn() * floatval($setting['affiliatespercentage'] ?? 0)) / 100, 0);
+    $accLines = ["👤 <b>حساب کاربری</b>", ""];
+    $accLines[] = "• نام: <b>{$first_name}</b>";
+    if (!empty($username)) {
+        $accLines[] = "• نام کاربری: @" . htmlspecialchars(ltrim((string) $username, '@'), ENT_QUOTES, 'UTF-8');
+    }
+    $accLines[] = "• شناسه: <code>{$from_id}</code>";
+    if (!empty($user['number']) && $user['number'] !== 'none' && $user['number'] !== 'confrim number by admin') {
+        $accLines[] = "• شماره تماس: " . htmlspecialchars((string) $user['number'], ENT_QUOTES, 'UTF-8');
+    }
+    $accLines[] = "• گروه کاربری: " . ($groupuser ?: $textbotlang['common']['roles']['normalAlt']);
+    $accLines[] = "• عضویت: " . jdate('Y/m/d', $user['register']);
+    $accLines[] = "• دعوت‌ها: " . intval($user['affiliatescount']);
+    $accLines[] = "• درآمد دعوت: {$refIncome} تومان";
+    $accLines[] = "• سرویس‌های خریداری‌شده: {$countorder}";
+    $accLines[] = "• تراکنش‌های موفق: {$countpayment}";
+    if ($textscore !== '') {
+        $accLines[] = trim($textscore);
+    }
+    if ($textinvite !== '') {
+        $accLines[] = trim($textinvite);
+    }
+    $text_account = implode("\n", $accLines);
     if ($datain == "account") {
         Editmessagetext($from_id, $message_id, $text_account, $keyboardPanel);
     } else {
@@ -6662,7 +6685,21 @@ $date = time();
         ]);
     }
 } elseif ($text == $textbotlang['textbot']['tariffList'] || $datain == "Tariff_list") {
-    sendmessage($from_id, $textbotlang['textbot']['tariffListDesc'], null, 'HTML');
+    $walletBal = number_format($user['Balance'], 0);
+    $walletText = "💳 <b>کیف پول من</b>\n\n💰 موجودی فعلی: <b>{$walletBal} تومان</b>";
+    $walletRows = [
+        [['text' => $textbotlang['textbot']['addBalance'], 'callback_data' => 'Add_Balance']],
+        [['text' => $textbotlang['textbot']['discount'], 'callback_data' => 'Discount']],
+    ];
+    if (($setting['inlinebtnmain'] ?? '') === 'oninline') {
+        $walletRows[] = [['text' => $textbotlang['users']['backbtn'], 'callback_data' => 'backuser']];
+    }
+    $walletKb = json_encode(['inline_keyboard' => $walletRows], JSON_UNESCAPED_UNICODE);
+    if ($datain == "Tariff_list" && intval($message_id) > 0) {
+        Editmessagetext($from_id, $message_id, $walletText, $walletKb, 'HTML');
+    } else {
+        sendmessage($from_id, $walletText, $walletKb, 'HTML');
+    }
 } elseif ($datain == "colselist") {
     deletemessage($from_id, $message_id);
     sendUserNoticeWithMenu($from_id, $textbotlang['users']['back'], $keyboard, 'HTML');

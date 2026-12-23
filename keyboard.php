@@ -136,10 +136,6 @@ if ($setting['inlinebtnmain'] == "oninline" && !empty($keyboardRows)) {
 
 $keyboardPanel = json_encode([
     'inline_keyboard' => [
-        [
-            ['text' => $textbotlang['textbot']['discount'], 'callback_data' => "Discount"],
-            ['text' => $textbotlang['textbot']['addBalance'], 'callback_data' => "Add_Balance"]
-        ],
         // [
         //     ['text' => $textbotlang['language']['changeButton'], 'callback_data' => "ّchange_language"],
         // ],
